@@ -5,6 +5,8 @@
     "allow-get-settings",
     "allow-set-graphics",
     "allow-set-fullscreen",
-    "allow-close-game"
+    "allow-close-game",
+    "allow-steam-status",
+    "allow-open-steam-overlay"
   ]
 }

@@ -10,31 +10,40 @@ const MAP=process.argv[2]||'baltic';
 const EDGE=process.env.BALTRIC_EDGE||'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 
 async function verifyBorderPaint(page){
- const {visible,black}=await page.evaluate(async()=>{
-  const layer=document.getElementById('vassal-border-layer');
-  const {width,height}=layer.viewBox.baseVal;
-  const svg=layer.cloneNode(true);
-  svg.setAttribute('width',width);
-  svg.setAttribute('height',height);
-  const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}));
+ await page.evaluate(async()=>{
+  const home=state.regions.find(region=>region.id===state.capitalId);
+  const land=state.regions.find(region=>home.adj.includes(region.id)&&region.owner==='neutral');
+  const prior={owner:land.owner,vassalId:land.vassalId};
+  const camera={...cam},draw=gl.drawArrays,playing=Object.getOwnPropertyDescriptor(gameShell,'playing');
+  const id=-921,record={id,owner:'you',color:[.98,.08,.91]};
+  const clipped=[],dashes=[];
+  Object.defineProperty(gameShell,'playing',{configurable:true,value:false});
+  land.owner='you';land.vassalId=id;state.vassals.set(id,record);
   try{
-   const image=new Image();
-   image.src=url;
-   await image.decode();
-   const canvas=document.createElement('canvas');
-   canvas.width=width;canvas.height=height;
-   const context=canvas.getContext('2d');
-   context.drawImage(image,0,0);
-   const pixels=context.getImageData(0,0,width,height).data;
-   let visible=0,black=0;
-   for(let i=0;i<pixels.length;i+=4){
-    if(pixels[i+3]>0)visible++;
-    if(pixels[i+3]>=250&&Math.max(pixels[i],pixels[i+1],pixels[i+2])<=8)black++;
-   }
-   return {visible,black};
-  }finally{URL.revokeObjectURL(url)}
+   Object.assign(cam,{x:land.slots[0].x,z:land.slots[0].z,scale:.02});
+   gl.drawArrays=function(...args){
+    if(this.program===politicalBorderProgram){
+     if(this.program.values[politicalBorderLoc.dash])dashes.push(this.flags.has(this.STENCIL_TEST));
+     else if(this.flags.has(this.STENCIL_TEST))clipped.push(this.reference);
+    }
+    return draw.apply(this,args);
+   };
+   await window.__e2eRenderedFrame();
+   if(!dashes.length||dashes.some(Boolean)||!clipped.includes(regionStencil.get(land.id)))
+    throw Error('GPU-границы потеряли пунктир вассала или отсечение по его владению');
+   const preview=document.createElement('canvas');
+   preview.width=canvas.width;preview.height=canvas.height;
+   const ctx=preview.getContext('2d');
+   ctx.drawImage(canvas,0,0);
+   const pixels=ctx.getImageData(0,0,preview.width,preview.height).data;
+   let colored=0;
+   for(let i=0;i<pixels.length;i+=4)if(pixels[i]>178&&pixels[i+1]<100&&pixels[i+2]>165)colored++;
+   if(colored<5)throw Error('Цвет вассальной границы отсутствует в кадре');
+  }finally{
+   Object.assign(land,prior);Object.assign(cam,camera);state.vassals.delete(id);gl.drawArrays=draw;
+   if(playing)Object.defineProperty(gameShell,'playing',playing);else delete gameShell.playing;
+  }
  });
- if(!visible||black)throw Error('Слой границ: видимых пикселей '+visible+', непрозрачных чёрных '+black);
 }
 
 async function verifyRiverOutlets(page){
@@ -304,7 +313,7 @@ async function verifyWagonInstances(page){
   try{
    Object.assign(cam,{x:home.x,z:home.z,scale:.045});
    gl.drawArrays=function(kind,first,count,instances){
-    if(instances)draws.push(instances);
+    if(instances?.instances===wagonInstances)draws.push(instances);
     return draw.call(this,kind,first,count,instances);
    };
    gl.bufferData=function(target,data,usage){
@@ -328,6 +337,63 @@ async function verifyWagonInstances(page){
    if(playing)Object.defineProperty(gameShell,'playing',playing);
    else delete gameShell.playing;
    Object.assign(cam,camera);dirtyLabels=true;
+  }
+ });
+}
+
+async function verifyDuchyLabelAndInfantry(page){
+ await page.evaluate(async()=>{
+  const region=state.regions.find(r=>r.id===state.capitalId);
+  const title={r:region,pos:{x:10,y:10},current:true,capital:true};
+  const color=factionCss(region.owner);
+  for(const diplomatic of [false,true]){
+   const label=makeSettlementLabel(title,{diplomatic});
+   if(label.style.getPropertyValue('--duchy-realm')!==color||
+    !label.querySelector(diplomatic?'.diplomatic-city-name':'.map-ribbon'))
+    throw Error('Название герцогства не унаследовало цвет державы');
+  }
+  const camera={...cam},draw=gl.drawArrays,upload=gl.bufferData,settings=preferences;
+  const playing=Object.getOwnPropertyDescriptor(gameShell,'playing'),armies=state.fieldArmies;
+  const {x,z}=region.slots[0],owner=Object.keys(state.factions)[0];
+  const forces=[{owner:'you',generalSlot:1,troops:7,location:{point:{x:x-4,z},regionId:region.id}},
+   {owner,generalSlot:1,troops:8,location:{point:{x:x+4,z},regionId:region.id}}];
+  const instances=[],shadows=[];
+  let poses,shadowPoses;
+  Object.defineProperty(gameShell,'playing',{configurable:true,value:false});
+  state.fieldArmies=forces;
+  try{
+   preferences={...settings,actorShadows:true};
+   Object.assign(cam,{x,z,scale:.045});
+   gl.drawArrays=function(kind,first,count,models){
+    if(models?.instances===marchInstances)instances.push(models);
+    if(models?.instances===actorShadowInstances)shadows.push({count,models});
+    return draw.call(this,kind,first,count,models);
+   };
+   gl.bufferData=function(target,data,usage){
+    if(this.boundBuffer===marchInstances)poses=data;
+    if(this.boundBuffer===actorShadowInstances)shadowPoses=data;
+    return upload.call(this,target,data,usage);
+   };
+   await window.__e2eRenderedFrame();
+   if(instances.length!==1||instances[0].count!==15||poses?.length!==180)
+    throw Error('Солдаты не используют общую GPU-модель');
+   if(Math.abs(poses[8]-FACTION_COLORS.you[0])>.001||Math.abs(poses[7*12+8]-FACTION_COLORS[owner][0])>.001)
+    throw Error('Модели солдат потеряли цвета держав');
+   const shadow=shadows[0];
+   if(shadows.length!==1||shadow.count!==6||shadow.models.mesh!==actorShadowMesh.buffer||
+    shadow.models.count<15||shadowPoses?.length!==shadow.models.count*8)
+    throw Error('Тени не используют общий GPU-меш');
+   const mesh=instances[0].mesh;
+   instances.length=shadows.length=0;
+   preferences={...settings,actorShadows:false};
+   cam.yaw+=.2;
+   await window.__e2eRenderedFrame();
+   if(instances[0]?.mesh!==mesh)throw Error('Поворот камеры пересобрал модель солдата');
+   if(shadows.length)throw Error('Отключение теней не остановило их отрисовку');
+  }finally{
+   gl.drawArrays=draw;gl.bufferData=upload;preferences=settings;
+   state.fieldArmies=armies;Object.assign(cam,camera);dirtyLabels=true;
+   if(playing)Object.defineProperty(gameShell,'playing',playing);else delete gameShell.playing;
   }
  });
 }
@@ -377,16 +443,19 @@ async function verifyPoliticalBorders(page){
   }finally{
    gl.present=present;
   }
-  const path=document.querySelector('#vassal-border-layer clipPath path');
-  const region=state.regions.find(r=>path.parentElement.id.endsWith('-'+r.id));
+  const halo=politicalBorders.halos.find(item=>item.regionId===state.capitalId);
+  const region=state.regions.find(r=>r.id===halo.regionId);
   const [x,y,z]=groundedBorderRings(region).find(ring=>ring.length>=3)[0];
-  const point=path.getPointAtLength(0).matrixTransform(path.getScreenCTM());
-  const view=mapView();
-  // project() fades elevation on labels. The outline keeps the rendered terrain height.
+  const view=mapView(),u=politicalBorderProgram.values,loc=politicalBorderLoc;
+  const dx=x-u[loc.center],dz=z-u[loc.center+1],c=u[loc.orientation],s=u[loc.orientation+1];
+  const tilt=u[loc.tilt],norm=Math.hypot(1,tilt),zoom=u[loc.scale]*view.height*.5;
+  const point={x:view.width*.5+(c*dx-s*dz)*zoom,y:view.height*.5+((s*dx+c*dz)*tilt-y)*zoom/norm};
   const expected=project(x,z,y);
   expected.y-=y*view.opacity*view.scale*view.height/(2*view.norm);
+  window.__borderBuffers??=new WeakMap();
+  if(!window.__borderBuffers.has(halo.mesh.buffer))window.__borderBuffers.set(halo.mesh.buffer,window.__borderBufferId=(window.__borderBufferId||0)+1);
   return {error:Math.hypot(point.x-expected.x,point.y-expected.y),x:point.x,y:point.y,
-   path:path.getAttribute('d'),scale:cam.scale,yaw:cam.yaw,tilt:cam.tilt,pitch:view.atlasPitch,opacity:view.opacity};
+   mesh:window.__borderBuffers.get(halo.mesh.buffer),scale:cam.scale,yaw:cam.yaw,tilt:cam.tilt,pitch:view.atlasPitch,opacity:view.opacity};
  },stage);
  const drag=async (button,x,y,dx,dy,check)=>{
   await page.mouse.move(x,y);
@@ -405,14 +474,14 @@ async function verifyPoliticalBorders(page){
  let panned;
  await drag('middle',x,y,100,45,async()=>{
   panned=await readBorder();
-  if(panned.error>1||Math.hypot(panned.x-before.x,panned.y-before.y)<60||panned.path!==before.path){
+  if(panned.error>1||Math.hypot(panned.x-before.x,panned.y-before.y)<60||panned.mesh!==before.mesh){
    throw Error('Контур державы не следует за камерой при перетаскивании');
   }
  });
  await page.mouse.wheel(0,-160);
  await page.waitForFunction(scale=>cam.scale>scale,panned.scale);
  const zoomed=await readBorder();
- if(zoomed.error>1||zoomed.path!==panned.path)throw Error('Контур державы смещается при зуме');
+ if(zoomed.error>1||zoomed.mesh!==panned.mesh)throw Error('Контур державы смещается при зуме');
  await drag('right',x,y,70,25,async()=>{
   const unchanged=await readBorder();
   if(unchanged.yaw!==zoomed.yaw||unchanged.tilt!==zoomed.tilt||unchanged.x!==zoomed.x||unchanged.y!==zoomed.y){
@@ -423,7 +492,7 @@ async function verifyPoliticalBorders(page){
  try{
   await page.waitForFunction(yaw=>cam.yaw!==yaw,zoomed.yaw);
   const rotated=await readBorder();
-  if(rotated.error>1||rotated.yaw===zoomed.yaw||rotated.path===zoomed.path){
+  if(rotated.error>1||rotated.yaw===zoomed.yaw||rotated.mesh!==zoomed.mesh){
    throw Error('Контур державы не следует за поворотом камеры с клавиатуры');
   }
  }finally{await page.keyboard.up('KeyE')}
@@ -758,6 +827,7 @@ async function verifyVictoryRings(page){
     await verifySettlementLOD(page);
     await verifyAtlasCache(page);
     await verifyWagonInstances(page);
+    await verifyDuchyLabelAndInfantry(page);
     await verifyHistoricalIdentitiesAndPatrol(page);
     console.log('Контуры держав видны, местность не перекрыта при перетаскивании, зуме и повороте.');
     await page.keyboard.press('Home');

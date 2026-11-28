@@ -47,8 +47,9 @@ try {
 
     $release = Join-Path $targetDir "$target\release"
     $portable = Join-Path $release 'baltic-roads.exe'
+    $steamRuntime = Join-Path $release 'steam_api64.dll'
     $installer = Join-Path $release ('bundle\nsis\' + $config.productName + '_' + $config.version + '_x64-setup.exe')
-    foreach ($file in $portable, $installer) {
+    foreach ($file in $portable, $steamRuntime, $installer) {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing artifact: $file" }
     }
 
@@ -56,7 +57,13 @@ try {
     $output = Join-Path $project 'builds'
     New-Item -ItemType Directory -Path $output -Force | Out-Null
     Copy-Item -LiteralPath $portable -Destination (Join-Path $output "$artifactName.exe") -Force
+    Copy-Item -LiteralPath $steamRuntime -Destination (Join-Path $output 'steam_api64.dll') -Force
     Copy-Item -LiteralPath $installer -Destination (Join-Path $output "$artifactName-Setup.exe") -Force
+    @"
+@echo off
+cd /d "%~dp0"
+start "" "%~dp0$artifactName.exe" --steam-test
+"@ | Set-Content -LiteralPath (Join-Path $output "$artifactName-Steam-Test.cmd") -Encoding Ascii
     Write-Host "Ready: $output"
 } finally {
     $env:CARGO_TARGET_DIR = $originalTargetDir

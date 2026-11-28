@@ -1,9 +1,19 @@
 'use strict';
 
-function wagonVertexShader(source){
+function instancedShadowVertexShader(source){
+ const input='@location(2) aUV: vec2<f32>) -> VertexOutput {';
+ const position='aPosition_1 = aPosition;';
+ if(!source.includes(input)||!source.includes(position))throw Error('Forest vertex shader cannot draw shadow instances');
+ return source.replace(input,`@location(2) aUV: vec2<f32>, @location(3) center: vec4<f32>,
+   @location(4) footprint: vec3<f32>) -> VertexOutput {`)
+  .replace(position,`aPosition_1 = center.xyz + vec3<f32>(aPosition.x * center.w,
+      dot(aPosition.xz, footprint.yz), aPosition.z * footprint.x);`);
+}
+
+function instancedModelVertexShader(source){
  const input='@location(2) aEdge: f32) -> VertexOutput {';
  const position='aPos_1 = aPos;\n    aColor_1 = aColor;\n    aEdge_1 = aEdge;';
- if(!source.includes(input)||!source.includes(position))throw Error('World vertex shader cannot draw wagon instances');
+ if(!source.includes(input)||!source.includes(position))throw Error('World vertex shader cannot draw model instances');
  return source.replace(input,`@location(2) motion: vec3<f32>, @location(3) pose: vec4<f32>,
     @location(4) heading: vec4<f32>, @location(5) livery: vec3<f32>) -> VertexOutput {`)
   .replace(position,`var p = aPos;
@@ -20,7 +30,10 @@ function wagonVertexShader(source){
     }
     if (motion.x == 3.0 || motion.x == 5.0) { p.y += sin(pose.w + motion.y) * 0.07; }
     aPos_1 = pose.xyz + vec3<f32>(p.x * heading.x - p.z * heading.y, p.y, p.x * heading.y + p.z * heading.x);
-    aColor_1 = select(aColor, min(vec3<f32>(1.0), aColor * livery / 0.8), motion.x >= 4.0);
+    let material = floor(aColor.r / 2.0) * 2.0;
+    let pigment = vec3<f32>(aColor.r - material, aColor.gb);
+    let tinted = min(vec3<f32>(1.0), pigment * livery / 0.8);
+    aColor_1 = select(aColor, vec3<f32>(tinted.r + material, tinted.gb), motion.x >= 4.0);
     aEdge_1 = 0.0;`);
 }
 
@@ -80,7 +93,7 @@ class PixiMapRenderer {
    ['world',false,true,false,'off',true],
    ['border',false,false,false,'off',false],['forest',false,true,true,'off',true],
    ['politicalBorder',false,false,false,'off',true],
-   ['world',false,true,true,'off',false,true]
+   ['world',false,true,true,'off',false,true],['forest',false,true,false,'off',true,true]
   ];
   await Promise.all(variants.map(async ([name,...state])=>{
    const program=this.createMapProgram(name);
@@ -218,14 +231,23 @@ class PixiMapRenderer {
   }],depthStencilAttachment:{view:this.depthTexture.createView(),depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'discard',
    stencilClearValue:0,stencilLoadOp:'clear',stencilStoreOp:'discard'}});
  }
- descriptor(program,weighted,depthTest,depthWrite,stencil,blend,wagons=false){
+ descriptor(program,weighted,depthTest,depthWrite,stencil,blend,instances=false){
   const attribute=(shaderLocation,offset,format)=>({shaderLocation,offset,format});
   const position=attribute(0,0,'float32x3');
-  let buffers;
-  if(wagons)buffers=[
+  let buffers,vertex=program.vertex;
+  if(instances&&program.name==='forest'){
+   buffers=[
+    {arrayStride:28,attributes:[position,attribute(1,12,'float32x2'),attribute(2,20,'float32x2')]},
+    {arrayStride:32,stepMode:'instance',attributes:[attribute(3,0,'float32x4'),attribute(4,16,'float32x3')]}];
+   this.instancedShadowVertex??=this.device.createShaderModule({label:'Instanced shadow vertex',code:instancedShadowVertexShader(this.shaders.programs.forest.vert)});
+   vertex=this.instancedShadowVertex;
+  }else if(instances){
+   buffers=[
    {arrayStride:36,attributes:[position,attribute(1,12,'float32x3'),attribute(2,24,'float32x3')]},
    {arrayStride:48,stepMode:'instance',attributes:[attribute(3,0,'float32x4'),attribute(4,16,'float32x4'),attribute(5,32,'float32x3')]}];
-  else if(program.name==='world')buffers=[
+   this.instancedModelVertex??=this.device.createShaderModule({label:'Instanced model vertex',code:instancedModelVertexShader(this.shaders.programs.world.vert)});
+   vertex=this.instancedModelVertex;
+  }else if(program.name==='world')buffers=[
    {arrayStride:24,attributes:[position,attribute(1,12,'float32x3')]},
    {arrayStride:4,stepMode:weighted?'vertex':'instance',attributes:[attribute(2,0,'float32')]}];
   else if(program.name==='forest')buffers=[{arrayStride:28,attributes:[position,attribute(1,12,'float32x2'),attribute(2,20,'float32x2')]}];
@@ -234,8 +256,7 @@ class PixiMapRenderer {
   const face=stencil==='write'?{passOp:'replace'}:stencil==='outside'?{compare:'equal'}:{};
   const target={format:'rgba8unorm'};
   if(blend)target.blend={color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha'}};
-  if(wagons)this.wagonVertex??=this.device.createShaderModule({label:'Wagon instance vertex',code:wagonVertexShader(this.shaders.programs.world.vert)});
-  return {label:program.name,layout:this.layout,vertex:{module:wagons?this.wagonVertex:program.vertex,entryPoint:'main',buffers},
+  return {label:program.name,layout:this.layout,vertex:{module:vertex,entryPoint:'main',buffers},
    fragment:{module:program.fragment,entryPoint:'main',targets:[target]},primitive:{topology:'triangle-list'},
    depthStencil:{format:'depth24plus-stencil8',depthWriteEnabled:depthTest&&depthWrite,depthCompare:depthTest?'less-equal':'always',
     stencilFront:face,stencilBack:face,stencilWriteMask:stencil==='write'?255:0},multisample:{count:this.sampleCount}};
@@ -249,11 +270,11 @@ class PixiMapRenderer {
   }
   return this.pages[index];
  }
- drawArrays(kind,first,count,wagons=null){
+ drawArrays(kind,first,count,instances=null){
   const program=this.program,world=program.name==='world',weighted=world&&this.enabledAttributes.has(2);
   const stencil=this.flags.has(this.STENCIL_TEST)?(this.stencilMode===this.EQUAL?'outside':'write'):'off';
   const state=[weighted,this.flags.has(this.DEPTH_TEST),this.depthWrite,stencil,this.flags.has(this.BLEND)];
-  if(wagons)state.push(true);
+  if(instances)state.push(true);
   const key=[program.name,...state].join('|');
   let pipeline=this.pipelines.get(key);
   if(!pipeline){
@@ -267,10 +288,10 @@ class PixiMapRenderer {
   this.pass.setStencilReference(this.reference||0);
   this.pass.setBindGroup(0,page.group,[slot*256]);
   this.pass.setBindGroup(1,this.material());
-  this.pass.setVertexBuffer(0,wagons?wagons.mesh.gpu:this.attribs[0].gpu);
-  if(wagons)this.pass.setVertexBuffer(1,wagons.instances.gpu);
+  this.pass.setVertexBuffer(0,instances?instances.mesh.gpu:this.attribs[0].gpu);
+  if(instances)this.pass.setVertexBuffer(1,instances.instances.gpu);
   else if(world)this.pass.setVertexBuffer(1,weighted?this.attribs[2].gpu:this.constantEdge);
-  this.pass.draw(count,wagons?.count??1,first,wagons?.first??0);
+  this.pass.draw(count,instances?.count??1,first,instances?.first??0);
  }
  canPresent(){
   if(this.framesInFlight<2)return true;

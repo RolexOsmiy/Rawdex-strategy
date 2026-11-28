@@ -1700,17 +1700,15 @@ function rebuildOlives(){
 }
 const shadowOctagon=Array.from({length:8},(_,i)=>[Math.cos(i*Math.PI/4),Math.sin(i*Math.PI/4)]);
 let buildingShadows=null,buildingShadowSignature='';
-const actorShadowVertices=[],actorShadows={buffer:gl.createBuffer(),count:0};
+const actorShadowPoses=[],actorShadowInstances=gl.createBuffer();
+const actorShadowMesh=packForestVertices([[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]
+ .flatMap(([u,v])=>[u,0,v,0,0,.5+u*.5,.5+v*.5]));
 function addActorShadow(x,z,width,depth,ground=null){
  if(!preferences.actorShadows)return;
  const center=ground??roadGround(x,z);
- const rim=shadowOctagon.map(([u,v])=>{
-  const px=x+u*width,pz=z+v*depth;
-  return [px,(ground??roadGround(px,pz))+.346,pz,0,0,.5+u*.5,.5+v*.5];
- });
- for(let i=0;i<rim.length;i++){
-  actorShadowVertices.push(x,center+.346,z,0,0,.5,.5,...rim[i],...rim[(i+1)%rim.length]);
- }
+ const riseX=ground==null?(roadGround(x+width,z)-roadGround(x-width,z))*.5:0;
+ const riseZ=ground==null?(roadGround(x,z+depth)-roadGround(x,z-depth))*.5:0;
+ actorShadowPoses.push(x,center+.346,z,width,depth,riseX,riseZ,0);
 }
 function rebuildBuildingShadows(){
  const sites=[];
@@ -1758,12 +1756,14 @@ function drawForest(shadowsOnly=false){if(!forestAsset.ready)return;gl.useProgra
   if(count)gl.drawArrays(gl.TRIANGLES,first,count);
  }
  if(shadowsOnly){
-  if(actorShadowVertices.length){
-   gl.bindBuffer(gl.ARRAY_BUFFER,actorShadows.buffer);
-   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(actorShadowVertices),gl.DYNAMIC_DRAW);
-   actorShadows.count=actorShadowVertices.length/7;
+  if(actorShadowPoses.length){
+   gl.bindBuffer(gl.ARRAY_BUFFER,actorShadowInstances);
+   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(actorShadowPoses),gl.DYNAMIC_DRAW);
    gl.uniform1f(treeLoc.orchard,4);gl.depthMask(false);
-   group(actorShadows,forestAsset,2);
+   gl.uniform1i(treeLoc.texture,2);
+   gl.drawArrays(gl.TRIANGLES,0,actorShadowMesh.count,{
+    mesh:actorShadowMesh.buffer,instances:actorShadowInstances,count:actorShadowPoses.length/8
+   });
    gl.depthMask(true);
   }
  }else{
@@ -2541,7 +2541,6 @@ function borderVertices(r,outerOnly=true){let out=[];for(const pts of groundedBo
  }}return out}
 function makeBorderBuffer(vertices){let b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);return {buffer:b,count:vertices.length/7}}
 const borderBuffers=new Map();for(const r of state.regions)borderBuffers.set(r.id,makeBorderBuffer(borderVertices(r)));
-// Державы и вассальные владения используют SVG для ореолов и пунктирных линий.
 function isVassalDivision(r,a,b){
  if(r.owner==='neutral'||r.vassalId==null)return false;
  const id=borderNeighbor(r,a,b),neighbor=state.regions.find(q=>q.id===id);
@@ -2563,135 +2562,110 @@ function isDivisionEdge(r,a,b){
  if(neighbor.vassalId===r.vassalId)return false;
  return true;
 }
-const borderOverlayLayer=$('vassal-border-layer');
-let borderOverlay=null;
-function buildBorderOverlay(signature){
- const D=8,G=7;
- const smoothChain=points=>{
-  if(points.length<3)return points;
-  for(let pass=0;pass<2;pass++){
-   const out=[];
-   for(let i=0;i<points.length-1;i++){
-    const a=points[i],b=points[i+1];
-    out.push(a.map((value,j)=>value*.75+b[j]*.25),b.map((value,j)=>value*.75+a[j]*.25));
+
+const politicalBorderProgram=gl.createMapProgram('politicalBorder');
+const politicalBorderLoc=Object.fromEntries(Object.entries({
+ center:'uCenter',viewport:'uViewport',orientation:'uOrientation',tilt:'uTilt',scale:'uScale',
+ width:'uWidth',color:'uColor',other:'uTint',strength:'uTintAmount',pixels:'uTerrainDetail',dash:'uParcel'
+}).map(([key,name])=>[key,gl.getUniformLocation(politicalBorderProgram,name)]));
+const regionStencil=new Map(state.regions.map((region,index)=>[region.id,index+1]));
+let politicalBorders=null;
+function politicalRibbon(chains){
+ const vertices=[];
+ const push=(position,vector,side,along)=>vertices.push(...position,...vector,side,along);
+ for(const chain of chains){
+  let along=0,previous=null;
+  for(let i=1;i<chain.length;i++){
+   const a=chain[i-1],b=chain[i],direction=b.map((v,j)=>v-a[j]),length=Math.hypot(direction[0],direction[2]);
+   if(length<1e-5)continue;
+   const end=along+length;
+   push(a,direction,-1,along);push(a,direction,1,along);push(b,direction,1,end);
+   push(a,direction,-1,along);push(b,direction,1,end);push(b,direction,-1,end);
+   if(previous){
+    push(a,previous,0,along);push(a,previous,1,along);push(a,direction,1,along);
+    push(a,previous,0,along);push(a,direction,-1,along);push(a,previous,-1,along);
    }
-   points=out;
-  }
-  return points;
- };
- const paths=[],clips=new Set();
- let definitions='',halo='',dashes='';
- const addPath=(id,chains,closed=false)=>{
-  paths.push({id,chains,closed});
-  return `<path id="${id}" ${closed?'clip-rule="evenodd"':'fill="none" vector-effect="non-scaling-stroke"'}/>`;
- };
- const chainsFor=(r,pred)=>{
-  const chains=[];
-  for(const pts of groundedBorderRings(r)){
-   if(pts.length<3)continue;
-   let chain=null;
-   for(let i=0;i<pts.length;i++){
-    const a=pts[i],b=pts[(i+1)%pts.length];
-    if(pred(a,b)){
-     if(!chain)chain=[a];
-     chain.push(b);
-    }else if(chain){chains.push(chain);chain=null}
-   }
-   if(chain)chains.push(chain);
-  }
-  return chains.map(smoothChain);
- };
- const haloGroup=(prefix,r,chains,css,passes)=>{
-  const clipId='border-clip-'+r.id,lineId=prefix+'-line-'+r.id;
-  if(!clips.has(clipId)){
-   clips.add(clipId);
-   const rings=groundedBorderRings(r).filter(ring=>ring.length>=3);
-   definitions+=`<clipPath id="${clipId}">${addPath(clipId+'-path',rings,true)}</clipPath>`;
-  }
-  definitions+=addPath(lineId,chains);
-  return `<g clip-path="url(#${clipId})">`+
-   passes.map(([w,a])=>`<use href="#${lineId}" stroke="${css}" stroke-width="${w}" stroke-opacity="${a}"/>`).join('')+'</g>';
- };
- // Country outline: a soft wash of the realm color hugging the outer border
- // from the inside (land borders and the coast), fading away from the edge.
- const REALM_HALO_PASSES=[[4,.4],[9,.22],[15,.12],[23,.06],[34,.03]];
- for(const owner of new Set(state.regions.filter(r=>r.owner!=='neutral').map(r=>r.owner))){
-  const css='rgb('+mixColor(FACTION_COLORS[owner]||FACTION_COLORS.you,[.98,.95,.86],.45).map(v=>Math.round(v*255)).join(',')+')';
-  for(const r of state.regions){
-   if(r.owner!==owner)continue;
-   const chains=chainsFor(r,(a,b)=>{
-    const nid=borderNeighbor(r,a,b);
-    return !(nid!=null&&(state.regions.find(q=>q.id===nid)||{}).owner===owner);
-   });
-   if(!chains.length)continue;
-   halo+=haloGroup('rb',r,chains,css,REALM_HALO_PASSES);
+   previous=direction;along=end;
   }
  }
- // Soft inward fade: every vassal region gets a halo of its own color that
- // falls off from the division border into its territory (clipped to the
- // region polygon so it never bleeds into the neighbour).
- const HALO_PASSES=[[4,.38],[8,.2],[13,.11],[19,.05],[27,.02]];
- for(const r of state.regions){
-  if(r.owner==='neutral'||r.vassalId==null)continue;
-  const vassal=vassalFor(state,r);
-  if(!vassal)continue;
-  const chains=chainsFor(r,(a,b)=>isDivisionEdge(r,a,b));
-  if(!chains.length)continue;
-  const vassalColor='rgb('+(vassal.color||[.9,.8,.5]).map(v=>Math.round(v*255)).join(',')+')';
-  halo+=haloGroup('vb',r,chains,vassalColor,HALO_PASSES);
- }
- for(const r of state.regions){
-  if(r.owner==='neutral'||r.vassalId==null)continue;
-  const chains=chainsFor(r,(a,b)=>isVassalDivision(r,a,b));
-  if(!chains.length)continue;
-  const vassal=vassalFor(state,r);
-  const realmColor='rgb('+mixColor(FACTION_COLORS[r.owner]||FACTION_COLORS.you,[.97,.94,.82],.55).map(v=>Math.round(v*255)).join(',')+')';
-  const vassalColor='rgb('+(vassal?.color||[.9,.8,.5]).map(v=>Math.round(v*255)).join(',')+')';
-  const lineId='border-dash-'+r.id;
-  definitions+=addPath(lineId,chains);
-  const dash=`${D},${G},${D},${G},${D},${G}`;
-  dashes+=`<use href="#${lineId}" stroke="${realmColor}" stroke-width="2" stroke-dasharray="${dash}"/>`+
-          `<use href="#${lineId}" stroke="${vassalColor}" stroke-width="2" stroke-dasharray="${dash}" stroke-dashoffset="${2*(D+G)}"/>`;
- }
- borderOverlayLayer.innerHTML='<g><defs>'+definitions+'</defs>'+halo+dashes+'</g>';
- for(const path of paths)path.element=borderOverlayLayer.querySelector('#'+path.id);
- return {signature,paths,group:borderOverlayLayer.firstElementChild};
+ if(!vertices.length)return null;
+ const buffer=gl.createBuffer();
+ gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+ gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);
+ return {buffer,count:vertices.length/8,bounds:terrainBounds(vertices,8)};
 }
-function renderVassalBorders(view){
- const signature=state.regions.map(r=>[
-  r.id,r.owner,r.vassalId,FACTION_COLORS[r.owner],vassalFor(state,r)?.color
- ].join(':')).join('|');
- if(borderOverlay?.signature!==signature)borderOverlay=buildBorderOverlay(signature);
- const {width,height,yaw,tilt,c,s,norm}=view;
- if(!width||!height)return;
- if(borderOverlay.yaw!==yaw||borderOverlay.tilt!==tilt){
-  // Use the same terrain projection as the WebGPU border strokes.
-  for(const {element,chains,closed} of borderOverlay.paths){
-   let d='';
-   for(const chain of chains){
-    for(let i=0;i<chain.length;i++){
-     const [x,y,z]=chain[i];
-     const px=c*x-s*z,py=((s*x+c*z)*tilt-y)/norm;
-     d+=(i?'L':'M')+px.toFixed(3)+' '+py.toFixed(3);
-    }
-    if(closed)d+='Z';
-   }
-   element.setAttribute('d',d);
+function politicalBoundaryChains(region,include){
+ const chains=[];
+ for(const ring of groundedBorderRings(region)){
+  if(ring.length<3)continue;
+  const included=ring.map((point,i)=>include(point,ring[(i+1)%ring.length]));
+  const gap=included.indexOf(false),start=(gap+1)%ring.length;
+  let points=null;
+  for(let j=0;j<ring.length;j++){
+   const i=(start+j)%ring.length,a=ring[i],b=ring[(i+1)%ring.length];
+   if(included[i]){
+    points??=[a];
+    points.push(b);
+   }else if(points){chains.push(points);points=null}
   }
-  borderOverlay.yaw=yaw;borderOverlay.tilt=tilt;
+  if(points)chains.push(points);
  }
- if(borderOverlay.width!==width||borderOverlay.height!==height){
-  borderOverlayLayer.setAttribute('viewBox','0 0 '+width+' '+height);
-  borderOverlay.width=width;borderOverlay.height=height;
+ return chains;
+}
+function buildPoliticalBorders(signature){
+ const byId=new Map(state.regions.map(region=>[region.id,region])),halos=[],dashes=[];
+ for(const region of state.regions){
+  if(region.owner==='neutral')continue;
+  const color=FACTION_COLORS[region.owner]||FACTION_COLORS.you,vassal=vassalFor(state,region);
+  const addHalo=(chains,color,width,strength)=>{
+   const mesh=politicalRibbon(chains);
+   if(mesh)halos.push({mesh,color,width,strength,regionId:region.id});
+  };
+  addHalo(politicalBoundaryChains(region,(a,b)=>byId.get(borderNeighbor(region,a,b))?.owner!==region.owner),
+   mixColor(color,[.98,.95,.86],.45),17,.60);
+  if(!vassal)continue;
+  const livery=vassal.color||[.9,.8,.5];
+  addHalo(politicalBoundaryChains(region,(a,b)=>isDivisionEdge(region,a,b)),livery,13.5,.55);
+  const mesh=politicalRibbon(politicalBoundaryChains(region,(a,b)=>isVassalDivision(region,a,b)));
+  if(mesh)dashes.push({mesh,color:mixColor(color,[.97,.94,.82],.55),other:livery,width:1.3,strength:1});
  }
- const scale=height*view.scale/2;
- const x=width/2-(c*view.x-s*view.z)*scale;
- const y=height/2-(s*view.x+c*view.z)*tilt/norm*scale;
- const transform=`translate(${x} ${y}) scale(${scale})`;
- if(borderOverlay.transform!==transform){
-  borderOverlay.group.setAttribute('transform',transform);
-  borderOverlay.transform=transform;
+ return {signature,halos,dashes};
+}
+function drawPoliticalBorders(view){
+ const signature=state.regions.map(region=>[region.id,region.owner,region.vassalId,FACTION_COLORS[region.owner],vassalFor(state,region)?.color].join(':')).join('|');
+ if(politicalBorders?.signature!==signature){
+  if(politicalBorders)for(const {mesh} of [...politicalBorders.halos,...politicalBorders.dashes])gl.deleteBuffer(mesh.buffer);
+  politicalBorders=buildPoliticalBorders(signature);
  }
+ const loc=politicalBorderLoc,ratio=canvas.width/canvas.clientWidth;
+ gl.useProgram(politicalBorderProgram);
+ gl.uniform2f(loc.center,view.x,view.z);
+ gl.uniform2f(loc.viewport,canvas.width,canvas.height);
+ gl.uniform1f(loc.scale,view.scale);
+ gl.uniform1f(loc.pixels,canvas.clientHeight);
+ cameraUniforms(loc);
+ gl.enable(gl.BLEND);
+ const draw=({mesh,width,color,strength,other})=>{
+  if(!terrainInView(mesh.bounds,view,width*2/view.scale/canvas.clientHeight,width*2/view.scale/canvas.clientHeight))return;
+  gl.uniform1f(loc.width,width*ratio);
+  gl.uniform3f(loc.color,...color);
+  gl.uniform1f(loc.strength,strength);
+  if(other)gl.uniform3f(loc.other,...other);
+  gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffer);
+  gl.vertexAttribPointer(0,3,gl.FLOAT,false,32,0);
+  gl.drawArrays(gl.TRIANGLES,0,mesh.count);
+ };
+ gl.uniform1f(loc.dash,0);
+ gl.enable(gl.STENCIL_TEST);
+ for(const halo of politicalBorders.halos){
+  gl.stencilFunc(gl.EQUAL,regionStencil.get(halo.regionId));
+  draw(halo);
+ }
+ gl.disable(gl.STENCIL_TEST);
+ gl.uniform1f(loc.dash,1);
+ for(const dash of politicalBorders.dashes)draw(dash);
+ gl.disable(gl.BLEND);
+ gl.useProgram(borderProgram);
 }
 function enqueueBorders(changed){
  const pending=state.regions.filter(r=>!changed||r.id===changed.id||(r.adj||[]).includes(changed.id)||(changed.adj||[]).includes(r.id));
@@ -2787,6 +2761,7 @@ function drawBorders(now=0){gl.useProgram(borderProgram);gl.enableVertexAttribAr
   drawBorderBuffer(border,4.2+pulse*2,[.28+pulse*.16,.05,.05]);
   drawBorderBuffer(border,1.4+pulse*1.8,[.68+pulse*.32,.09+pulse*.24,.10+pulse*.16]);
  }
+ drawPoliticalBorders(mapView());
  const musterId=musterHoverId??musterFocusId;
  if(musterId!==(musterOutline?.id??null)){
   if(musterOutline)gl.deleteBuffer(musterOutline.border.buffer);
@@ -2811,7 +2786,6 @@ function drawBorders(now=0){gl.useProgram(borderProgram);gl.enableVertexAttribAr
  drawSelectedRoute();
  drawSelectedArmyRoutes();
  gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.useProgram(prog);for(const i of [borderLoc.position,borderLoc.direction,borderLoc.side])if(i!==loc.p&&i!==loc.c)gl.disableVertexAttribArray(i);gl.enableVertexAttribArray(loc.p);gl.enableVertexAttribArray(loc.c);
- renderVassalBorders(mapView());
 }
 function resize(){let d=Math.min(2,devicePixelRatio||1),s=cachedScale;if(!(s>0.05&&s<=2))s=1;let w=Math.max(1,Math.floor(canvas.clientWidth*d*s)),h=Math.max(1,Math.floor(canvas.clientHeight*d*s));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);dirtyLabels=true}}
 let cachedMapView=null,atlasTarget=false,atlasProgress=0,atlasPitch=0,atlasClock=null,atlasCenterAtMinimum=null;
@@ -3134,9 +3108,13 @@ function makeSettlementLabel(c,job){
  const {r,pos,frontier,available,advisors,capital,originalOwner}=c;
  const stars=capitalStars(r),specialization=vassalSpecializationMarker(r);
  const el=document.createElement('div'),fortified=state.fortifications?.get(r.id)?.gates.size>0;
+ if(FACTION_COLORS[r.owner])el.style.setProperty('--duchy-realm',factionCss(r.owner));
  if(job.diplomatic){
   el.className='map-label diplomatic-city'+(c.current?' diplomatic-capital':'')+(r===state.selected?' diplomatic-selected':'');
-  el.textContent=r.city;
+  const title=document.createElement('span');
+  title.className='diplomatic-city-name';
+  title.textContent=r.city;
+  el.appendChild(title);
   if(specialization)el.insertAdjacentHTML('beforeend',specialization);
   el.style.left=pos.x+'px';el.style.top=pos.y+'px';
   return el;
@@ -4125,20 +4103,20 @@ function wagonModel(close,ship){
  wagonModels.set(key,mesh);
  return mesh;
 }
-function drawWagonInstances(layers){
+function drawModelInstances(layers,instanceBuffer){
  const data=[],draws=[];
  for(const [models,fade] of layers)for(const [mesh,poses] of models){
   draws.push({mesh,fade,first:data.length/12,count:poses.length/12});
   for(const value of poses)data.push(value);
  }
  if(!data.length)return;
- gl.bindBuffer(gl.ARRAY_BUFFER,wagonInstances);
+ gl.bindBuffer(gl.ARRAY_BUFFER,instanceBuffer);
  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.DYNAMIC_DRAW);
  gl.disableVertexAttribArray(loc.edge);
  gl.vertexAttrib1f(loc.edge,0);
  for(const {mesh,fade,first,count} of draws){
   gl.uniform1f(loc.parcel,fade);
-  gl.drawArrays(gl.TRIANGLES,0,mesh.count,{mesh:mesh.buffer,instances:wagonInstances,first,count});
+  gl.drawArrays(gl.TRIANGLES,0,mesh.count,{mesh:mesh.buffer,instances:instanceBuffer,first,count});
  }
  gl.uniform1f(loc.parcel,0);
 }
@@ -4202,7 +4180,7 @@ function drawCarts(){
   return buffer;
  };
  cartBuffer=drawCartMesh(v,cartBuffer);
- drawWagonInstances([[wagons,0],[wideCarts,-detail],[detailedCarts,detail]]);
+ drawModelInstances([[wagons,0],[wideCarts,-detail],[detailedCarts,detail]],wagonInstances);
 }
 let marchBuffer=null,selectedArmy=null,selectedGroup=[],selectedCargoGroup=[];const marchElements=new Map();
 const armyRouteBuffers=new Map();
@@ -4258,14 +4236,13 @@ function drawSelectedArmyRoutes(){
  }
 }
 function armyPathSample(m,at){if(m._lengthPath!==m.path){m._lengthPath=m.path;m._heights=m.path.map(p=>roadGround(p.x,p.z));m._lengths=[0];for(let i=1;i<m.path.length;i++)m._lengths.push(m._lengths[i-1]+distance(m.path[i-1],m.path[i]));m._length=m._lengths.at(-1)}let d=Math.max(0,Math.min(m._length,at)),lo=1,hi=m._lengths.length-1;while(lo<hi){let mid=(lo+hi)>>1;if(m._lengths[mid]<d)lo=mid+1;else hi=mid}let a=m.path[lo-1],b=m.path[lo],length=m._lengths[lo]-m._lengths[lo-1],t=length?(d-m._lengths[lo-1])/length:0;return {x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,y:m._heights[lo-1]+(m._heights[lo]-m._heights[lo-1])*t,angle:Math.atan2(b.z-a.z,b.x-a.x)}}
-const infantryModels=new WeakMap(),armyPaintHeading=new WeakMap();
-function infantryModel(livery,detail){
- let models=infantryModels.get(livery);
- if(!models){models=[];infantryModels.set(livery,models)}
- if(models[detail])return models[detail];
+const infantryModels=[],armyPaintHeading=new WeakMap();
+const marchInstances=gl.createBuffer(),battleInstances=gl.createBuffer();
+function infantryModel(detail){
+ if(infantryModels[detail])return infantryModels[detail];
  const mesh=[];
  const steel=modelMaterial([.68,.75,.78],'metal'),leather=modelMaterial([.24,.17,.13],'leather'),skin=modelMaterial([.72,.54,.38],'leather');
- const coat=modelMaterial(tint(livery,.96),'cloth');
+ const coat=modelMaterial([.768,.768,.768],'cloth');
  if(detail===2){
   const corners=(y,depth,width)=>[[-depth,y,-width],[depth,y,-width],[depth,y,width],[-depth,y,width]];
   const hem=corners(.24,.127,.143),waist=corners(.36,.105,.102),shoulders=corners(.64,.124,.156);
@@ -4304,11 +4281,21 @@ function infantryModel(livery,detail){
   }
   if(detail===2)paintedOval(mesh,cx+.04,cy-.022,cz,.032,.043,.042,tint(steel,.92),6);
  }
- models[detail]=mesh;
- return mesh;
+ const data=new Float32Array(mesh.length/6*9);
+ for(let i=0,j=0;i<mesh.length;i+=6,j+=9){
+  for(let k=0;k<6;k++)data[j+k]=mesh[i+k];
+  if(Math.floor(mesh[i+3]/2)===MODEL_MATERIAL.cloth)data[j+6]=4;
+ }
+ const buffer=gl.createBuffer();
+ gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+ gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+ return infantryModels[detail]={buffer,count:data.length/9};
+}
+function appendInfantryPose(poses,x,y,z,angle,color){
+ poses.push(x,y,z,0,Math.cos(angle),Math.sin(angle),0,0,...color,0);
 }
 function drawMarches(){
- const visible=[],transports=[],out=[];
+ const visible=[],transports=[],out=[],poses=[];
  const close=cam.scale>=.011,medium=cam.scale>=.006;
  for(const march of state.armyMoves||[]){
   const elapsed=armyMarchElapsed(march,simClock),travel=routeDistanceAt(march.path,elapsed/march.duration);
@@ -4327,10 +4314,11 @@ function drawMarches(){
  }
  if(!visible.length&&!transports.length)return;
  for(const {x,z,angle,color} of transports)placeShip(out,shipModel(color,false,medium),x,-1.15,z,angle);
+ const mesh=visible.length?infantryModel(close?2:medium?1:0):null;
  const allotment=Math.min(close?104:medium?42:12,Math.max(4,Math.floor((close?184:medium?152:112)/visible.length)));
  for(const {march,travel,lead,elapsed} of visible){
   const color=vassalById(state,march.vassalId,march.owner)?.color||FACTION_COLORS[march.owner]||FACTION_COLORS.you;
-  const mesh=infantryModel(color,close?2:medium?1:0),count=Math.min(allotment,march.troops);
+  const count=Math.min(allotment,march.troops);
   const phase=elapsed*6,walking=travel!=null&&!march.waiting&&!motionReduced();
   for(let i=0;i<count;i++){
    const back=Math.floor(i/4)*.62,side=(i%4-1.5)*.37;
@@ -4341,7 +4329,7 @@ function drawMarches(){
    const z=p.z-Math.sin(p.angle)*behind+Math.cos(p.angle)*side;
    const ground=behind>0?roadGround(x,z):p.y;
    const cadence=phase+i*.71,bob=walking?Math.sin(cadence)*.039:0;
-   appendPaintedModel(out,mesh,x,ground+.38+bob,z,p.angle+(walking?Math.sin(cadence)*.034:0));
+   appendInfantryPose(poses,x,ground+.38+bob,z,p.angle+(walking?Math.sin(cadence)*.034:0),color);
    if(medium)addActorShadow(x+.085,z+.065,.26,.189,ground);
    if(close&&i%9===0)timberBeam(out,[x,ground+.9,z],[x,ground+1.80,z-.08],.027,[.43,.34,.22]);
   }
@@ -4358,14 +4346,14 @@ function drawMarches(){
  gl.bindBuffer(gl.ARRAY_BUFFER,marchBuffer.buffer);
  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(out),gl.DYNAMIC_DRAW);
  marchBuffer.count=out.length/6;drawBuffer(marchBuffer);
+ if(mesh)drawModelInstances([[new Map([[mesh,poses]]),0]],marchInstances);
 }
 let battleBuffer=null;
 function drawBattles(now){
- const battles=state.battlePairs||[],out=[],phase=now*.004;
+ const battles=state.battlePairs||[],out=[],poses=[],phase=now*.004,detail=cam.scale>=.006;
  for(const battle of battles){
   const p=battle.point,ground=roadGround(p.x,p.z)+1;
   if(!inMapViewport(p.x,p.z,ground))continue;
-  const detail=cam.scale>=.006;
   for(const side of [-1,1]){
    const owner=side===1?battle.ownerB:battle.ownerA,total=side===1?battle.totalB:battle.totalA;
    const color=FACTION_COLORS[owner]||FACTION_COLORS.you;
@@ -4374,8 +4362,7 @@ function drawBattles(now){
     const advance=Math.sin(phase+i*.77)*.20;
     const x=p.x+side*(1.35+(i%3)*.36-advance),z=p.z+(Math.floor(i/3)-2.3)*.41;
     const y=ground+Math.abs(Math.sin(phase+i))*.10;
-    const mesh=infantryModel(color,detail?2:0),angle=side===1?Math.PI:0;
-    appendPaintedModel(out,mesh,x,y-.62,z,angle);
+    appendInfantryPose(poses,x,y-.62,z,side===1?Math.PI:0,color);
     if(detail)addActorShadow(x+.09,z+.06,.28,.21,ground-1);
     if(detail&&i%6===0)timberBeam(out,[x,y+.10,z],[x-side*.31,y+.66+advance,z],.03,[.58,.61,.61]);
    }
@@ -4390,6 +4377,7 @@ function drawBattles(now){
  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(out),gl.DYNAMIC_DRAW);
  battleBuffer.count=out.length/6;
  drawBuffer(battleBuffer);
+ if(poses.length)drawModelInstances([[new Map([[infantryModel(detail?2:0),poses]]),0]],battleInstances);
 }
 let pendingBorderOrder=null;
 function countryName(id){
@@ -5232,7 +5220,6 @@ function paintDiplomaticMap(view){
   dirtyLabels=true;
   diplomaticAtlas.canvas.hidden=opacity===0;
   diplomaticAtlas.canvas.style.opacity=String(opacity);
-  borderOverlayLayer.style.opacity=String(1-opacity);
   const app=$('app');
   app.classList.toggle('atlas-on-table',paper===1);
   const labels=.2+.8*atlasEase(Math.min(1,Math.abs(progress-.44)/.20));
@@ -5311,13 +5298,16 @@ function drawWorldFrame(now,view){
  gl.uniform1f(loc.hoverValid,ghostPlot?(ghostPlot.valid?1:0):2);gl.uniform1f(loc.paintPlots,1);
  for(const r of state.regions){const mesh=regionMeshes.get(r.id),color=politicalColors[r.owner];gl.uniform1f(loc.tintAmount,color ? .30+chartWeight*.34 : 0);if(color)gl.uniform3f(loc.tint,...color);const hasWave=captureWaves.has(r.id);
   if(hasWave)applyCaptureWave(r,now);
-  if(mesh&&terrainInView(mesh.bounds,view))drawBuffer(mesh,gl.TRIANGLES,color?countryTintBuffers.get(r.id):null,color ? .16 : 0);
+  if(mesh&&terrainInView(mesh.bounds,view)){
+   if(hasStencil)gl.stencilFunc(gl.ALWAYS,regionStencil.get(r.id));
+   drawBuffer(mesh,gl.TRIANGLES,color?countryTintBuffers.get(r.id):null,color ? .16 : 0);
+  }
   if(hasWave)gl.uniform1f(loc.captureStrength,0);
  }gl.uniform1f(loc.tintAmount,0);gl.uniform1f(loc.paintPlots,0);
  if(hasStencil){gl.stencilMask(0);gl.stencilFunc(gl.EQUAL,0,255);drawBasemapLand(view);gl.uniform1f(loc.terrainDetail,0);gl.uniform1f(loc.water,1);drawBuffer(basemap.sea);gl.uniform1f(loc.water,0);gl.disable(gl.STENCIL_TEST);gl.stencilMask(255)}
  gl.uniform1f(loc.terrainDetail,0);gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.uniform1f(loc.water,2);
  drawBuffer(riverBankBuffer);drawBuffer(riverBuffer);
- gl.uniform1f(loc.water,0);gl.disable(gl.BLEND);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.activeTexture(gl.TEXTURE0+4);gl.bindTexture(gl.TEXTURE_2D,roadTexture);gl.uniform1i(loc.roadMap,4);gl.uniform1f(loc.roadDetail,1);gl.enable(gl.BLEND);gl.depthMask(false);drawBuffer(roadBuffer);for(const chunk of roadExtensions)drawBuffer(chunk);drawMeshBatch(trailBuffer);drawBuffer(trafficBuffer);gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(loc.roadDetail,0);gl.uniform1f(loc.modelDetail,1);drawBuffer(bridgeBuffer);gl.uniform1f(loc.modelDetail,0);drawBorders(now);if(preferences.trees)drawForest();gl.uniform1f(loc.modelDetail,1);drawMeshBatch(parcelDecorBuffer,view);drawSettlementHousing(view);drawMeshBatch(buildingsBuffer,view);drawFortifications();drawWorkshopActivity(now);actorShadowVertices.length=0;drawCarts();drawFleet();drawMarches();drawBattles(now);if(actorShadowVertices.length)drawForest(true);drawMapFeedbackGeometry();gl.uniform1f(loc.modelDetail,0);if(!councilMapOrder)drawBuffer(ghostBuffer);renderSlotMarkers();renderCargo();renderMarches();renderFleet();const ds=performance.now();updateBattlePanel();renderSieges();renderGateMarkers();renderOrderPing(now);const dd=performance.now()-ds,w5=state._phaseTimings?.worst;if(w5&&dd>(w5['f:dom']||0))w5['f:dom']=dd;w5&&(w5['f:dom:s']=(w5['f:dom:s']||0)+dd,w5['f:dom:n']=(w5['f:dom:n']||0)+1);for(const [el,data] of mapFeedback)positionMapFeedback(el,data);if(dirtyLabels){const ls=performance.now();renderLabels();const ld=performance.now()-ls,w4=state._phaseTimings?.worst;if(w4&&ld>(w4['f:labels']||0))w4['f:labels']=ld;w4&&(w4['f:labels:s']=(w4['f:labels:s']||0)+ld,w4['f:labels:n']=(w4['f:labels:n']||0)+1)}if(labelsJob&&labelStep(6))labelsJob=null;gl.present();const rd=performance.now()-rs,w3=state._phaseTimings?.worst;if(w3&&rd>(w3['f:render']||0))w3['f:render']=rd;w3&&(w3['f:render:s']=(w3['f:render:s']||0)+rd,w3['f:render:n']=(w3['f:render:n']||0)+1);}
+ gl.uniform1f(loc.water,0);gl.disable(gl.BLEND);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.activeTexture(gl.TEXTURE0+4);gl.bindTexture(gl.TEXTURE_2D,roadTexture);gl.uniform1i(loc.roadMap,4);gl.uniform1f(loc.roadDetail,1);gl.enable(gl.BLEND);gl.depthMask(false);drawBuffer(roadBuffer);for(const chunk of roadExtensions)drawBuffer(chunk);drawMeshBatch(trailBuffer);drawBuffer(trafficBuffer);gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(loc.roadDetail,0);gl.uniform1f(loc.modelDetail,1);drawBuffer(bridgeBuffer);gl.uniform1f(loc.modelDetail,0);drawBorders(now);if(preferences.trees)drawForest();gl.uniform1f(loc.modelDetail,1);drawMeshBatch(parcelDecorBuffer,view);drawSettlementHousing(view);drawMeshBatch(buildingsBuffer,view);drawFortifications();drawWorkshopActivity(now);actorShadowPoses.length=0;drawCarts();drawFleet();drawMarches();drawBattles(now);if(actorShadowPoses.length)drawForest(true);drawMapFeedbackGeometry();gl.uniform1f(loc.modelDetail,0);if(!councilMapOrder)drawBuffer(ghostBuffer);renderSlotMarkers();renderCargo();renderMarches();renderFleet();const ds=performance.now();updateBattlePanel();renderSieges();renderGateMarkers();renderOrderPing(now);const dd=performance.now()-ds,w5=state._phaseTimings?.worst;if(w5&&dd>(w5['f:dom']||0))w5['f:dom']=dd;w5&&(w5['f:dom:s']=(w5['f:dom:s']||0)+dd,w5['f:dom:n']=(w5['f:dom:n']||0)+1);for(const [el,data] of mapFeedback)positionMapFeedback(el,data);if(dirtyLabels){const ls=performance.now();renderLabels();const ld=performance.now()-ls,w4=state._phaseTimings?.worst;if(w4&&ld>(w4['f:labels']||0))w4['f:labels']=ld;w4&&(w4['f:labels:s']=(w4['f:labels:s']||0)+ld,w4['f:labels:n']=(w4['f:labels:n']||0)+1)}if(labelsJob&&labelStep(6))labelsJob=null;gl.present();const rd=performance.now()-rs,w3=state._phaseTimings?.worst;if(w3&&rd>(w3['f:render']||0))w3['f:render']=rd;w3&&(w3['f:render:s']=(w3['f:render:s']||0)+rd,w3['f:render:n']=(w3['f:render:n']||0)+1);}
 function flash(msg){const t=$('toast');t.textContent=msg;t.classList.add('visible');clearTimeout(flash.t);flash.t=setTimeout(()=>t.classList.remove('visible'),2600)}
 function setSelected(region,tab){
  if(state.selected!==region)hideActionExplanation();

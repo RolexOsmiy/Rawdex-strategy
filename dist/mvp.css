@@ -143,7 +143,7 @@ body,dialog{-webkit-user-select:none;user-select:none}
 #diplomatic-atlas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
 #diplomatic-atlas[hidden]{display:none}
 #app{background:#352218 url('maps/atlas/diplomatic-desk.webp') center/cover no-repeat}
-#app :is(#world,#vassal-border-layer,.atlas-vignette){clip-path:var(--map-sheet,none)}
+#app :is(#world,.atlas-vignette){clip-path:var(--map-sheet,none)}
 #app.atlas-on-table :is(#labels,#army-layer,#battle-layer,#effects-layer,#order-ping){clip-path:var(--map-sheet,none)}
 #map-paper-edge{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
 #map-paper-edge path{fill:none;stroke:#c8a977;stroke-width:2;stroke-linejoin:round;filter:drop-shadow(0 2px 3px #140a06) drop-shadow(0 6px 10px #140a06ba)}
@@ -154,6 +154,7 @@ body,dialog{-webkit-user-select:none;user-select:none}
  color:#f4e6c8;font:700 clamp(12px,.86vw,16px)/1.1 Georgia,serif;white-space:nowrap;
  text-shadow:0 1px 2px #34291c,1px 0 #34291c,-1px 0 #34291c,0 0 4px #34291c}
 .diplomatic-city::before{content:"";width:6px;height:6px;flex:none;border-radius:50%;background:#f2e4c1;border:1px solid #4f3923;box-shadow:0 0 3px #34291c}
+.diplomatic-city-name{padding:1px 4px 2px;border-radius:3px;background:color-mix(in srgb,var(--duchy-realm,transparent) 42%,transparent)}
 #app .diplomatic-city.diplomatic-capital{color:#ffe3a1}
 .diplomatic-city.diplomatic-capital::before{width:8px;height:8px;background:#e6bf68}
 #app .diplomatic-city.diplomatic-selected{color:#f7d476}
@@ -390,7 +391,7 @@ body,dialog{-webkit-user-select:none;user-select:none}
 #app .campaign-threats button{background:var(--panel);border-color:var(--edge);border-left-color:var(--victory-kind)}
 #app .map-label .map-ribbon{
  padding:2px 6px 3px;border:1px solid #b08c525f;border-radius:3px;
- background:linear-gradient(#21382deb,#122822ed);color:var(--ivory);box-shadow:0 1px 3px #030a09a6;
+ background:linear-gradient(color-mix(in srgb,var(--duchy-realm,#21382d) 58%,#111917),color-mix(in srgb,var(--duchy-realm,#122822) 38%,#111917));color:var(--ivory);box-shadow:0 1px 3px #030a09a6;
  font-size:13px;
 }
 #app .map-label .map-ribbon::before,#app .map-label .map-ribbon::after{display:none}

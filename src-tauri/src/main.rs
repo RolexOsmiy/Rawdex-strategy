@@ -8,6 +8,8 @@ use std::{
 };
 use tauri::{Manager, State, WebviewWindow, WebviewWindowBuilder};
 
+mod steam;
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Settings {
@@ -121,18 +123,24 @@ fn close_game(window: WebviewWindow) -> Result<(), String> {
 }
 
 fn main() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+    let builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             }
-        }))
+        }));
+    #[cfg(windows)]
+    let builder = steam::configure(builder);
+
+    builder
         .invoke_handler(tauri::generate_handler![
             get_settings,
             set_graphics,
             set_fullscreen,
-            close_game
+            close_game,
+            steam::steam_status,
+            steam::open_steam_overlay
         ])
         .setup(|app| {
             let settings = SettingsFile::load(app.path().app_config_dir()?.join("settings.json"));
