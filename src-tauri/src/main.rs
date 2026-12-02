@@ -3,12 +3,20 @@
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    path::{Path, PathBuf},
-    sync::Mutex,
+    path::PathBuf,
+    sync::{Arc, Mutex},
 };
 use tauri::{Manager, State, WebviewWindow, WebviewWindowBuilder};
 
+mod achievements;
+#[cfg(windows)]
+mod desktop_webview;
+mod mods;
+mod player_data;
+use player_data::{DataFile, PlayerData};
 mod steam;
+mod storage;
+mod workshop_publish;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -39,42 +47,47 @@ struct GraphicsPatch {
 }
 
 struct SettingsFile {
-    path: PathBuf,
     settings: Mutex<Settings>,
+    player_data: Arc<PlayerData>,
 }
 
 impl SettingsFile {
-    fn load(path: PathBuf) -> Self {
-        let read = |path: &Path| {
-            let data = fs::read(path)?;
-            Ok::<Settings, std::io::Error>(serde_json::from_slice(&data)?)
-        };
-        let settings = read(path.as_path())
-            .or_else(|_| {
-                #[cfg(windows)]
-                if let Some(app_data) = std::env::var_os("APPDATA") {
-                    let legacy = PathBuf::from(app_data).join("Балтийские пути/settings.json");
-                    return read(legacy.as_path());
-                }
-                Ok(Settings::default())
+    fn load(path: PathBuf, player_data: Arc<PlayerData>) -> Self {
+        let saved = player_data
+            .load(DataFile::Window)
+            .ok()
+            .flatten()
+            .and_then(|data| serde_json::from_str(&data).ok());
+        let migrate = saved.is_none();
+        let settings = saved
+            .or_else(|| {
+                fs::read(&path)
+                    .ok()
+                    .and_then(|data| serde_json::from_slice(&data).ok())
             })
             .unwrap_or_default();
-        Self {
-            path,
+        let file = Self {
             settings: Mutex::new(settings),
+            player_data,
+        };
+        if migrate {
+            if let Err(error) = file.update(|_| {}) {
+                eprintln!("Не удалось перенести настройки окна: {error}");
+            }
         }
+        file
     }
 
     fn update(&self, apply: impl FnOnce(&mut Settings)) -> Result<(), String> {
         let mut current = self.settings.lock().map_err(|error| error.to_string())?;
-        apply(&mut current);
-        let dir = self.path.parent().expect("settings path has a parent");
-        let data = serde_json::to_vec_pretty(&*current).map_err(|error| error.to_string())?;
-        let temporary = self.path.with_extension("tmp");
-        fs::create_dir_all(dir)
-            .and_then(|_| fs::write(&temporary, data))
-            .and_then(|_| fs::rename(&temporary, &self.path))
-            .map_err(|error| error.to_string())
+        let mut next = current.clone();
+        apply(&mut next);
+        let data = serde_json::to_string(&next).map_err(|error| error.to_string())?;
+        self.player_data
+            .save(DataFile::Window, data)
+            .map_err(|error| error.to_string())?;
+        *current = next;
+        Ok(())
     }
 }
 
@@ -123,6 +136,10 @@ fn close_game(window: WebviewWindow) -> Result<(), String> {
 }
 
 fn main() {
+    #[cfg(windows)]
+    let Some(steam_client) = steam::start() else {
+        return;
+    };
     let builder =
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") {
@@ -131,42 +148,84 @@ fn main() {
             }
         }));
     #[cfg(windows)]
-    let builder = steam::configure(builder);
+    let builder = steam::configure(builder, steam_client.clone());
 
     builder
         .invoke_handler(tauri::generate_handler![
             get_settings,
+            achievements::sync_achievements,
+            player_data::load_player_data,
+            player_data::save_player_data,
             set_graphics,
             set_fullscreen,
             close_game,
             steam::steam_status,
-            steam::open_steam_overlay
+            steam::open_steam_overlay,
+            mods::list_mods,
+            mods::restore_workshop_mods,
+            mods::read_mod_model,
+            mods::read_mod_asset,
+            mods::open_mods_folder,
+            steam::open_workshop,
+            workshop_publish::workshop_project,
+            workshop_publish::workshop_projects,
+            workshop_publish::publish_workshop_mod,
+            workshop_publish::open_workshop_item,
+            workshop_publish::open_workshop_agreement
         ])
-        .setup(|app| {
-            let settings = SettingsFile::load(app.path().app_config_dir()?.join("settings.json"));
+        .setup(move |app| {
+            let storage = storage::GameStorage::open(app.handle())?;
+            let profile = storage.webview();
+            #[cfg(windows)]
+            app.manage(achievements::Achievements::load(
+                steam_client.clone(),
+                &storage.root,
+            ));
+            let player_data = Arc::new(PlayerData::new(
+                &storage.root,
+                #[cfg(windows)]
+                steam_client,
+            ));
+            let settings_path = storage.settings();
+            let settings = SettingsFile::load(settings_path, player_data.clone());
+            let session = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default();
+            let startup_data = serde_json::json!({
+                "session": session.as_nanos().to_string(),
+                "preferences": player_data.load(DataFile::Preferences).ok().flatten(),
+                "language": player_data.load(DataFile::Language).ok().flatten(),
+                "mods": player_data.load(DataFile::Mods).ok().flatten(),
+            });
+            app.manage(player_data);
             let fullscreen = settings.settings.lock().unwrap().fullscreen;
+            app.manage(storage);
             app.manage(settings);
 
             let window = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
                 .fullscreen(fullscreen)
+                .data_directory(profile)
+                .devtools(false)
+                .on_navigation(|url| {
+                    matches!(
+                        (url.scheme(), url.host_str()),
+                        ("https", Some("tauri.localhost")) | ("tauri", Some("localhost"))
+                    ) && matches!(url.path(), "/" | "/index.html")
+                })
+                .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+                .initialization_script(format!("window.nativePlayerData = {startup_data};"))
                 .initialization_script(include_str!("native-settings.js"))
+                .initialization_script(include_str!("desktop-input.js"))
                 .build()?;
 
             #[cfg(windows)]
             window.with_webview(|webview| {
-                let result = unsafe {
-                    webview
-                        .controller()
-                        .CoreWebView2()
-                        .and_then(|view| view.Settings())
-                        .and_then(|settings| settings.SetAreDefaultContextMenusEnabled(false))
-                };
-                if let Err(error) = result {
-                    eprintln!("Не удалось отключить контекстное меню WebView2: {error}");
+                if let Err(error) = desktop_webview::configure(webview) {
+                    eprintln!("Не удалось применить настройки игрового окна: {error}");
                 }
             })?;
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("не удалось запустить «Балтийские пути»");
+        .expect("не удалось запустить Duchies & Crowns");
 }

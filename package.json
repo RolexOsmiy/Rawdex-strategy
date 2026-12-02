@@ -1,6 +1,6 @@
 {
-  "name": "baltic-roads-desktop",
-  "version": "1.2.45",
+  "name": "duchies-and-crowns-desktop",
+  "version": "1.2.61",
   "private": true,
   "scripts": {
     "start": "tauri dev",

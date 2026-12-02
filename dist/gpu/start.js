@@ -36,6 +36,7 @@ async function startMapGraphics(){
  installModelMaterials(shaders);
  installPoliticalBorders(shaders);
  if(typeof warsawVisuals!=='undefined')warsawVisuals.apply(shaders);
+ installCampaignFog(shaders);
  globalThis.gameShell?.progress(76,'Готовим графические шейдеры');
  // Прогрессивный запуск: сначала полное качество (MSAA 4x), затем без
  // сглаживания и со свежим адаптером — разовый сбой GPU-процесса
@@ -50,7 +51,7 @@ async function startMapGraphics(){
    renderer=new PIXI.WebGPURenderer();
    const canvas=document.getElementById('world');
    await renderer.init({canvas,gpu:{adapter,device},width:1,height:1,resolution:1,
-    antialias:false,autoDensity:false,backgroundAlpha:1,eventMode:'none',preference:'webgpu'});
+    antialias:false,autoDensity:false,backgroundAlpha:0,eventMode:'none',preference:'webgpu'});
    device.pushErrorScope('validation');
    graphics=new PixiMapRenderer(renderer,shaders,[WORLD_WIDTH,WORLD_HEIGHT],.00045*1100/WORLD_WIDTH,GAME_MAP?256:64,
     attempts[attempt]);

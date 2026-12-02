@@ -15,7 +15,9 @@ document.addEventListener('selectstart',event=>{
  const params=new URLSearchParams(location.search);
  const requested=params.get('map');
  const map=Object.hasOwn(maps,requested)?requested:'baltic';
- const directlyToMap=Object.hasOwn(maps,requested)||params.has('start')||params.has('region');
+ const restoring=params.has('resume');
+ const custom=requested?.startsWith('mod:')??false;
+ const directlyToMap=custom||Object.hasOwn(maps,requested)||params.has('start')||params.has('region');
  let screen='home',pauseFocus=null,loading=null,version=0,deadline;
  const settingsMenu=createSettingsMenu();
  globalThis.gameAudio=createGameAudio(get('feedback-sound'));
@@ -59,6 +61,8 @@ document.addEventListener('selectstart',event=>{
   pause(){
    if(screen!=='game')return;
    pauseFocus=document.activeElement;
+   get('front-save').hidden=!globalThis.campaignSave?.available();
+   get('front-save-status').hidden=true;
    show('pause','front-resume');
   },
   startMatch(start){
@@ -97,10 +101,46 @@ document.addEventListener('selectstart',event=>{
  function resume(){show('game');focus(pauseFocus||get('game-menu-toggle'));pauseFocus=null;}
  function goBack(){
   if(screen==='maps'){show('home','front-play');return}
+  if(screen==='mods'){show('home','front-mods');return}
   if(screen==='exit'){show('pause','front-exit');return}
   if(screen==='pause')resume();
  }
- get('front-play').onclick=()=>show('maps','front-maps-title');
+ const continueButton=get('front-continue');
+ if(!directlyToMap)gamePersistence.loadCampaign().then(save=>{
+  if(save?.version!==1||!Object.hasOwn(maps,save.map))return;
+  continueButton.hidden=false;
+  continueButton.onclick=()=>{location.href='./?map='+encodeURIComponent(save.modSetup?.scenarioId??save.map)+'&resume=1'};
+ }).catch(error=>console.warn('Campaign save:',error));
+ const saveButton=get('front-save'),saveStatus=get('front-save-status');
+ saveButton.onclick=async()=>{
+  saveButton.disabled=true;
+  saveStatus.hidden=false;saveStatus.textContent='Сохраняем партию…';
+  try{
+   const cloud=await globalThis.campaignSave.write();
+   saveStatus.textContent=cloud?'Партия сохранена · Steam Cloud синхронизирует её после выхода':'Партия сохранена на этом устройстве';
+  }catch(error){
+   console.error('Campaign save:',error);
+   saveStatus.textContent='Не удалось сохранить партию';
+  }finally{saveButton.disabled=false}
+ };
+ const exitLink=shell.querySelector('[data-front-page="exit"] a');
+ exitLink.addEventListener('click',async event=>{
+  if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||!globalThis.campaignSave?.available())return;
+  event.preventDefault();
+  if(exitLink.getAttribute('aria-busy')==='true')return;
+  exitLink.setAttribute('aria-busy','true');
+  try{await globalThis.campaignSave.write();location.href=exitLink.href}
+  catch(error){
+   console.error('Campaign save:',error);
+   show('pause','front-save');saveStatus.hidden=false;saveStatus.textContent='Не удалось сохранить партию';
+  }finally{exitLink.removeAttribute('aria-busy')}
+ });
+ get('front-play').onclick=()=>{show('maps','front-maps-title');refreshScenarioCards()};
+ get('front-mods').onclick=()=>{
+  show('mods','front-mods-title');
+  globalThis.gameMods.refresh();
+ };
+ get('front-mods-title').tabIndex=-1;
  if(native?.close){
   const quit=get('front-quit');
   quit.hidden=false;quit.onclick=()=>native.close();
@@ -112,13 +152,13 @@ document.addEventListener('selectstart',event=>{
  get('front-stay').onclick=goBack;
  for(const button of shell.querySelectorAll('[data-front-back]'))button.onclick=goBack;
  window.addEventListener('keydown',event=>{
-  if(settingsMenu.open||screen==='game'||event.key==='F11'&&native?.close)return;
+  if(get('workshop-publish')?.open||settingsMenu.open||screen==='game'||event.key==='F11'&&native?.close)return;
   event.stopImmediatePropagation();
   if(event.key==='Escape'){
    if(screen!=='loading'){event.preventDefault();goBack()}
   }else if(event.key==='Tab'){
    const page=screens.find(item=>item.dataset.frontPage===screen);
-   const controls=[...page.querySelectorAll('button:not([disabled]),a[href]')];
+   const controls=[...page.querySelectorAll('button:not([disabled]):not([hidden]),a[href]')];
    if(screen==='home'||screen==='maps'){const language=get('front-language');if(language)controls.unshift(language)}
    const first=controls[0],last=controls.at(-1),active=document.activeElement;
    if(!first){event.preventDefault();return}
@@ -133,26 +173,65 @@ document.addEventListener('selectstart',event=>{
  });
  document.documentElement.dataset.scenario=map;
  const mapGrid=get('front-map-list');
- if(mapGrid)for(const entry of globalThis.BALTIC_MAPS){
+ function appendMapCard(entry,custom=false){
+  if(!mapGrid)return;
   const link=document.createElement('a');
   link.className='front-map'+(entry.card?' '+entry.card:'');
   link.href='./?map='+encodeURIComponent(entry.id);
   link.dataset.frontMap=entry.id;
+  if(custom)link.dataset.modScenario='true';
   const text=document.createElement('span');
   text.className='front-map-text';
   const strong=document.createElement('strong');
   strong.textContent=entry.title;
   const small=document.createElement('small');
-  small.textContent=entry.subtitle;
+  small.textContent=entry.subtitle||(custom?'Сценарий мода':'');
   text.append(strong,small);
+  if(custom){
+   strong.setAttribute('translate','no');
+   if(entry.subtitle)small.setAttribute('translate','no');
+   const notice=document.createElement('small');
+   notice.className='front-mod-warning';
+   notice.textContent='Достижения в этом сценарии отключены.';
+   text.append(notice);
+  }
+  const epoch=campaignEpoch(entry.startDate);
+  if(Number.isFinite(epoch)){
+   const date=new Date(epoch),time=document.createElement('time');
+   time.textContent=globalThis.gameI18n.date({year:date.getUTCFullYear(),month:date.getUTCMonth(),day:date.getUTCDate()});
+   text.append(time);
+  }
   link.append(text);
   mapGrid.append(link);
  }
+ for(const entry of globalThis.BALTIC_MAPS)appendMapCard(entry);
+ async function refreshScenarioCards(){
+  try{
+   const scenarios=await globalThis.gameMods.scenarios();
+   for(const link of mapGrid?.querySelectorAll('[data-mod-scenario]')??[])link.remove();
+   for(const [id,scenario] of scenarios)appendMapCard({...scenario,id},true);
+  }catch(error){console.warn('Сценарии модов',error)}
+ }
  if(directlyToMap){
-  const attempt=begin('map',maps[map].title,'Загружаем карту');
-  afterPaint(()=>{
-   if(attempt!==version)return;
-   globalThis.loadCampaign(maps[map],progress).catch(error=>{if(attempt===version)fail(error.message)});
+  const attempt=begin('map',custom?'Сценарий мода':maps[map].title,'Загружаем карту');
+  afterPaint(async()=>{
+   try{
+    let save,entry=maps[map];
+    if(restoring){
+     save=await gamePersistence.loadCampaign();
+     if(save?.version!==1||!Object.hasOwn(maps,save.map)||requested!==(save.modSetup?.scenarioId??save.map))
+      throw Error('Сохранённая партия недоступна');
+     entry=maps[save.map];
+     globalThis.pendingCampaignSave=save;
+    }else if(custom){
+     const scenario=(await globalThis.gameMods.scenarios()).get(requested);
+     if(!scenario)throw Error('Мод сценария недоступен или выключен.');
+     entry=maps[scenario.base];
+    }
+    if(attempt!==version)return;
+    document.documentElement.dataset.scenario=entry.id;
+    await globalThis.loadCampaign(entry,progress,custom?requested:null,save?(save.modSetup??{}):null);
+   }catch(error){if(attempt===version)fail(error.message)}
   });
  }
 })();

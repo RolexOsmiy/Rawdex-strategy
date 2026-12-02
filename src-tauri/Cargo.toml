@@ -1,7 +1,7 @@
 [package]
-name = "baltic-roads"
-version = "1.2.45"
-description = "Балтийские пути — историческая стратегия"
+name = "duchies-and-crowns"
+version = "1.2.61"
+description = "Duchies & Crowns — историческая стратегия"
 authors = ["Rawdex"]
 edition = "2021"
 publish = false
@@ -16,5 +16,8 @@ tauri = { version = "2", features = ["compression"] }
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
-steamworks = "0.13.1"
+steamworks = { version = "0.13.1", features = ["raw-bindings"] }
 tauri-plugin-steam-overlay-surface = { path = "vendor/tauri-plugin-steam-overlay-surface" }
+webview2-com = "0.39"
+windows-core = "0.62"
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

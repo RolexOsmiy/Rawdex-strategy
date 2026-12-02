@@ -229,19 +229,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
-name = "baltic-roads"
-version = "1.2.45"
-dependencies = [
- "serde",
- "serde_json",
- "steamworks",
- "tauri",
- "tauri-build",
- "tauri-plugin-single-instance",
- "tauri-plugin-steam-overlay-surface",
-]
-
-[[package]]
 name = "base64"
 version = "0.21.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1023,6 +1010,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cd1511a7b6a56299bd043a9c167a6d2bfb37bf84a6dfceaba651168adfb43c87"
 dependencies = [
  "dtoa",
+]
+
+[[package]]
+name = "duchies-and-crowns"
+version = "1.2.61"
+dependencies = [
+ "serde",
+ "serde_json",
+ "steamworks",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-steam-overlay-surface",
+ "webview2-com",
+ "windows-core 0.62.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

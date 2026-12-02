@@ -1,4 +1,15 @@
 'use strict';
+const activeModSetup=globalThis.campaignModSetup??{rules:{},scenario:null,scenarioId:null};
+const scenarioMod=activeModSetup.scenario;
+const customAsset=(target,fallback)=>globalThis.gameMods?.texture(target)??fallback;
+function campaignRegions(){
+ const regions=HISTORICAL_REGIONS.map(initRegion);
+ if(!scenarioMod)return regions;
+ const locations=new Map(regions.map(region=>[region.key,region]));
+ for(const [key,names] of Object.entries(scenarioMod.regions))Object.assign(locations.get(key),names);
+ return regions;
+}
+
 const localizedLabel=value=>globalThis.gameI18n?.display(value)??value;
 const interfaceLocale=globalThis.gameI18n?.locale||'ru-RU';
 const $=id=>document.getElementById(id),canvas=$('world'),gl=globalThis.mapGPU;
@@ -77,7 +88,10 @@ function loadMapTexture(path,unit,repeat=true,preserveSize=false,retainImage=fal
  });
  return asset;
 }
-const groundAsset=loadMapTexture((GAME_MAP?'maps/'+GAME_MAP.id+'/':'')+'terrain-meadow.png',0,false),waterAsset=loadMapTexture('terrain-water.png',1);
+const groundAsset=loadMapTexture(customAsset('terrain.ground',(GAME_MAP?'maps/'+GAME_MAP.id+'/':'')+'terrain-meadow.png'),0,false),
+ waterAsset=loadMapTexture(customAsset('terrain.water','terrain-water.png'),1);
+const deskTexture=customAsset('atlas.desk',null);
+if(deskTexture)$('app').style.backgroundImage='url("'+deskTexture+'")';
 const forestAsset=loadMapTexture('maps/mediterranean/woodland.png',2,false,false,true),forestSpruceAsset=loadMapTexture('forest-spruce.png',3,false,false,true);
 const closeGroundAsset=loadMapTexture('terrain-close.png',2);
 const meadowBrushAsset=loadMapTexture('terrain-painted-meadow.png',16);
@@ -112,7 +126,8 @@ function makeRoadTexture(){
  }
  let texture=gl.createTexture();gl.activeTexture(gl.TEXTURE0+4);gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,data);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.generateMipmap(gl.TEXTURE_2D);return texture
 }
-const roadTexture=makeRoadTexture();
+const modRoadTexture=customAsset('terrain.road',null);
+const roadTexture=modRoadTexture?loadMapTexture(modRoadTexture,4).texture:makeRoadTexture();
 const pilotLand=typeof ANDALUSIA==='undefined'?null:ANDALUSIA;
 const floodplainAsset=loadMapTexture('forest-floodplain.png',2,false,false,true);
 const woodlandAsset=forestAsset;
@@ -264,8 +279,36 @@ function useActionTitles(entries){
  }
 }
 
-let state={regions:HISTORICAL_REGIONS.map(initRegion),gold:450,started:false,selected:null,visualJobs:[]},cam=startingCamera(),mode=null,hover=null,hoverRegion=null,drag=null,dirtyLabels=true,ghost=null;globalThis.__gameState=state;
+let state={regions:campaignRegions(),gold:modRule('start.gold',450),started:false,selected:null,visualJobs:[]},cam=startingCamera(),mode=null,hover=null,drag=null,dirtyLabels=true,ghost=null;globalThis.__gameState=state;
 const diplomaticAtlas=new DiplomaticAtlas($('diplomatic-atlas'),GAME_MAP?.id||'baltic',state.regions);
+const campaignFog=new CampaignFog(WORLD_WIDTH,WORLD_HEIGHT,diplomaticAtlas.shapes);
+const fogTexture=gl.createTexture(),fogWidth=campaignFog.canvas.width,fogHeight=campaignFog.canvas.height;
+gl.setImage(fogTexture,new Uint8Array(fogWidth*fogHeight*4),fogWidth,fogHeight);
+gl.activeTexture(gl.TEXTURE0+18);
+gl.bindTexture(gl.TEXTURE_2D,fogTexture);
+function updateCampaignFog(){
+ const before=campaignFog.revision,intel=campaignFog.intelRevision,landChanged=campaignFog.update(state);
+ if(campaignFog.revision!==before){
+  const texture=gl.renderer.texture.getGpuSource(fogTexture.source);
+  gl.device.queue.writeTexture({texture},campaignFog.pixels,{bytesPerRow:fogWidth*4},[fogWidth,fogHeight]);
+ }
+ if(!landChanged&&campaignFog.intelRevision===intel)return;
+ if(landChanged)buildingsBuffer=geometryForBuildings();
+ dirtyLabels=true;
+ if(state.selected&&!campaignFog.seesRegion(state.selected.id))setSelected(null);
+ else if(state.started)updateUI();
+}
+function intelCountryName(owner){return campaignFog.knowsOwner(owner)?countryName(owner):'Неизвестная держава'}
+function visibleCapital(owner){
+ const capital=realmCapitalId(state,owner);
+ return state.regions.find(r=>r.id===capital&&r.owner===owner&&(owner==='you'||campaignFog.seesRegion(r.id)));
+}
+function visibleBattle(battle){
+ return battle.ownerA==='you'||battle.ownerB==='you'||campaignFog.seesPoint(battle.point.x,battle.point.z);
+}
+function visibleShipment(ship,point=pointOnRoute(ship.path,cargoProgress(ship))){
+ return campaignFog.seesActor(shipmentOwner(ship),point);
+}
 const atlasBoundaryCache=new Map();
 diplomaticAtlas.loaded.then(()=>{dirtyLabels=true});
 uploadParcelAnchors();
@@ -1443,6 +1486,13 @@ function aridTown(out,b,x,y,z,flag){
 }
 function addBuilding(out,b,ghostColor){
  const parts=[],x=b.x,z=b.z,y=(b.groundY??surfaceHeight(x,z))+.35;
+ const replacement=globalThis.gameMods?.model(b.type),scale=b.scale??.34;
+ if(replacement){
+  for(let i=0;i<replacement.length;i+=6)out.push(x+replacement[i]*scale,y+replacement[i+1]*scale,
+   z+replacement[i+2]*scale,ghostColor?.[0]??replacement[i+3],
+   ghostColor?.[1]??replacement[i+4],ghostColor?.[2]??replacement[i+5]);
+  return;
+ }
  const faction=FACTION_COLORS[b.faction]||[.62,.55,.44],level=b.level||1;
  if(b.type==='city'){
   const climate=landscapeClimate(x,z);
@@ -1462,7 +1512,6 @@ function addBuilding(out,b,ghostColor){
  }else if(b.type==='port'){
   portWarehouse(parts,x,y,z);
  }
- const scale=b.scale??.34;
  for(let i=0;i<parts.length;i+=6){
   out.push(x+(parts[i]-x)*scale,y+(parts[i+1]-y)*scale,z+(parts[i+2]-z)*scale,
    ...(ghostColor||[parts[i+3],parts[i+4],parts[i+5]]));
@@ -1668,7 +1717,8 @@ const treeLoc={tone:gl.getUniformLocation(treeProgram,'uWidth'),fade:gl.getUnifo
 let oliveBuffer=null,oliveSignature='';
 function rebuildOlives(){
  if(!oliveAsset)return;
- const farms=state.regions.flatMap(r=>r.buildings.filter(b=>b.type==='grain').map(b=>({r,b})));
+ const farms=state.regions.filter(r=>campaignFog.seesRegion(r.id))
+  .flatMap(r=>r.buildings.filter(b=>b.type==='grain').map(b=>({r,b})));
  const signature=farms.map(({r,b})=>r.id+':'+b.slotId).join('|');
  if(signature===oliveSignature)return;
  oliveSignature=signature;
@@ -1713,6 +1763,7 @@ function addActorShadow(x,z,width,depth,ground=null){
 function rebuildBuildingShadows(){
  const sites=[];
  for(const r of state.regions){
+  if(!campaignFog.seesRegion(r.id))continue;
   if(r.owner==='neutral')sites.push(r.slots[0]);
   else sites.push(...r.buildings);
  }
@@ -1811,7 +1862,7 @@ function updateForestMask(){const n=256,data=riverForestMask?.slice()||new Uint8
   }
   riverForestMask=data.slice();
  }
- for(const r of state.regions){if(r.owner==='neutral')clearAt(r.slots[0]);else for(const b of r.buildings){let slot=r.slots.find(q=>q.id===b.slotId),cell=slot&&typeof PARCEL_DATA!=='undefined'?PARCEL_DATA[r.id]?.cells?.[slot.id]:null;const localYard=(b.type==='wood'||b.type==='iron'||b.type==='cloth')&&r.id===pilotLand?.region;if(cell&&b.type!=='wood'&&!localYard){for(const index of cell.mask){data[index*4]=255;data[index*4+3]=255}}else clearAt(b,localYard?7.5:5)}if(state.garrisons?.[r.id]?.troops>0)clearAt({x:r.slots[0].x+3,z:r.slots[0].z+3})}for(const army of state.fieldArmies||[])clearAt({x:army.location.point.x+3,z:army.location.point.z+3});gl.activeTexture(gl.TEXTURE0+5);gl.bindTexture(gl.TEXTURE_2D,forestMask);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,data);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)}
+ for(const r of state.regions){if(!campaignFog.seesRegion(r.id))continue;if(r.owner==='neutral')clearAt(r.slots[0]);else for(const b of r.buildings){let slot=r.slots.find(q=>q.id===b.slotId),cell=slot&&typeof PARCEL_DATA!=='undefined'?PARCEL_DATA[r.id]?.cells?.[slot.id]:null;const localYard=(b.type==='wood'||b.type==='iron'||b.type==='cloth')&&r.id===pilotLand?.region;if(cell&&b.type!=='wood'&&!localYard){for(const index of cell.mask){data[index*4]=255;data[index*4+3]=255}}else clearAt(b,localYard?7.5:5)}if(state.garrisons?.[r.id]?.troops>0)clearAt({x:r.slots[0].x+3,z:r.slots[0].z+3})}for(const army of state.fieldArmies||[])if(campaignFog.seesActor(army.owner,army.location.point))clearAt({x:army.location.point.x+3,z:army.location.point.z+3});gl.activeTexture(gl.TEXTURE0+5);gl.bindTexture(gl.TEXTURE_2D,forestMask);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,data);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)}
 function addArmyCamp(out,p,troops,owner){
  const y=roadGround(p.x,p.z)+.50,col=modelMaterial([...(FACTION_COLORS[owner]||FACTION_COLORS.you)],'cloth');
  const canvas=modelMaterial([.75,.67,.49],'cloth'),oak=modelMaterial([.40,.29,.18],'timber');
@@ -1834,6 +1885,8 @@ function addArmyCamp(out,p,troops,owner){
  const soldiers=Math.min(24,Math.max(6,Math.ceil(troops/15)));
  for(let i=0;i<soldiers;i++){
   const x=p.x+2+(i%6)*.42,z=p.z+4+Math.floor(i/6)*.45;
+  const replacement=globalThis.gameMods?.model('unit.infantry');
+  if(replacement){appendPaintedModel(out,replacement,x,y,z,0);continue}
   for(const side of [-1,1])cube(out,x+side*.052,y+.02,z,.086,.29,.11,boots);
   cube(out,x,y+.25,z,.23,.35,.19,col);
   paintedOval(out,x,y+.70,z,.10,.135,.11,helms,5);
@@ -2094,15 +2147,15 @@ function deleteMeshBatch(batch){
 }
 function farmVariation(r,slot){return ((r.id*17+slot.id*31)%8+8)%8}
 function rebuildParcelSurfaces(){
- let all=[];for(const r of state.regions)if(r.owner!=='neutral')for(const b of r.buildings){let slot=r.slots.find(s=>s.id===b.slotId);if(slot)all.push({r,b,slot})}
- let surfaceSignature=all.map(({r,b})=>[r.id,r.owner,b.slotId,b.type,b.level||1].join(':')).join('|'),signature=all.map(({r,b})=>[r.id,b.slotId,b.type,b.level||1,cityGrowthStage(b)].join(':')).join('|');
+ let all=[];for(const r of state.regions)if(r.owner!=='neutral'&&campaignFog.seesRegion(r.id))for(const b of r.buildings){let slot=r.slots.find(s=>s.id===b.slotId);if(slot)all.push({r,b,slot})}
+ let surfaceSignature=all.map(({r,b})=>[r.id,r.owner,b.slotId,b.type,b.level||1].join(':')).join('|'),signature=campaignFog.landRevision+'|'+all.map(({r,b})=>[r.id,b.slotId,b.type,b.level||1,cityGrowthStage(b)].join(':')).join('|');
  if(surfaceSignature!==parcelSurfaceSignature){parcelSurfaceSignature=surfaceSignature;updateParcelStyles(all)}
  if(signature===parcelSignature)return;
  refreshUrbanPaint(all);
  parcelSignature=signature;
  const groups=new Map(),hedges=new Map(),houses=new Map(),proxies=new Map();
  for(const r of state.regions){
-  if(r.owner!=='neutral')continue;
+  if(r.owner!=='neutral'||!campaignFog.seesRegion(r.id))continue;
   const slot=r.slots[0],town={type:'city',population:800};
   addSettlementHousing(houses,proxies,r,slot,town,vertices=>appendCityGrowth(vertices,r,slot,town,cityGrowthPoints(r,slot,town)));
  }
@@ -2340,6 +2393,7 @@ function geometryForBuildings(){
  rebuildOlives();updateForestMask();rebuildBuildingShadows();
  const groups=new Map();
  for(const region of state.regions){
+  if(!campaignFog.seesRegion(region.id))continue;
   const owner=region.owner,garrison=state.garrisons?.[region.id];
   const troops=garrison?.owner===owner?garrison.troops:0;
   const buildings=region.buildings.map(b=>[b.type,b.x,b.z,b.capital,b.level].join(',')).join(':');
@@ -2360,7 +2414,7 @@ function geometryForBuildings(){
    }
   });
  }
- for(const army of state.fieldArmies||[])addMeshItem(groups,-1,{
+ for(const army of state.fieldArmies||[])if(campaignFog.seesActor(army.owner,army.location.point))addMeshItem(groups,-1,{
   signature:[army.owner,army.location.point.x,army.location.point.z,army.troops].join(':'),
   append:vertices=>addArmyCamp(vertices,army.location.point,army.troops,army.owner)
  });
@@ -2452,12 +2506,13 @@ function createBasemap(){
  }
  return {land:makeBuffer(vertices),tiles,sea:makeBuffer(sea)};
 }
+const paperMeshes=campaignPaperMeshes(gl,sheetPoints);
 function terrainInView(bounds,view,screenWidth=0,screenHeight=0){
  const {c,s,tilt,x,z}=view;
  const dx=bounds.x-x,dz=bounds.z-z;
  const horiz=Math.abs(c*dx-s*dz),vert=Math.abs((s*dx+c*dz)*tilt-bounds.y);
  const margin=2; // World-space padding for projected edges and raster rounding.
- return horiz<=canvas.width/(canvas.height*view.scale)+Math.abs(c)*bounds.halfX+Math.abs(s)*bounds.halfZ+margin+screenWidth&&
+ return horiz<=view.width/(view.height*view.scale)+Math.abs(c)*bounds.halfX+Math.abs(s)*bounds.halfZ+margin+screenWidth&&
   vert<=view.norm/view.scale+(Math.abs(s)*bounds.halfX+Math.abs(c)*bounds.halfZ)*tilt+bounds.halfY+margin+screenHeight*view.norm;
 }
 function drawBasemapLand(view){
@@ -2627,7 +2682,7 @@ function buildPoliticalBorders(signature){
   const livery=vassal.color||[.9,.8,.5];
   addHalo(politicalBoundaryChains(region,(a,b)=>isDivisionEdge(region,a,b)),livery,13.5,.55);
   const mesh=politicalRibbon(politicalBoundaryChains(region,(a,b)=>isVassalDivision(region,a,b)));
-  if(mesh)dashes.push({mesh,color:mixColor(color,[.97,.94,.82],.55),other:livery,width:1.3,strength:1});
+  if(mesh)dashes.push({mesh,color:mixColor(color,[.97,.94,.82],.55),other:livery,width:1.3,strength:1,regionId:region.id});
  }
  return {signature,halos,dashes};
 }
@@ -2658,12 +2713,13 @@ function drawPoliticalBorders(view){
  gl.uniform1f(loc.dash,0);
  gl.enable(gl.STENCIL_TEST);
  for(const halo of politicalBorders.halos){
+  if(!campaignFog.seesRegion(halo.regionId))continue;
   gl.stencilFunc(gl.EQUAL,regionStencil.get(halo.regionId));
   draw(halo);
  }
  gl.disable(gl.STENCIL_TEST);
  gl.uniform1f(loc.dash,1);
- for(const dash of politicalBorders.dashes)draw(dash);
+ for(const dash of politicalBorders.dashes)if(campaignFog.seesRegion(dash.regionId))draw(dash);
  gl.disable(gl.BLEND);
  gl.useProgram(borderProgram);
 }
@@ -2751,12 +2807,12 @@ function drawBorders(now=0){gl.useProgram(borderProgram);gl.enableVertexAttribAr
  // draw these strokes in screen space without testing the terrain depth.
  gl.disable(gl.DEPTH_TEST);
  gl.depthMask(false);
- for(const r of state.regions)if(r.owner==='neutral'){let b=borderBuffers.get(r.id);drawBorderBuffer(b,1.6,[.15,.22,.20]);drawBorderBuffer(b,.50,[.68,.68,.55])}
+ for(const r of state.regions)if(r.owner==='neutral'&&campaignFog.seesRegion(r.id)){let b=borderBuffers.get(r.id);drawBorderBuffer(b,1.6,[.15,.22,.20]);drawBorderBuffer(b,.50,[.68,.68,.55])}
  const ownerColors=FACTION_COLORS;
- for(const r of state.regions){if(!ownerColors[r.owner])continue;let b=borderBuffers.get(r.id);drawBorderBuffer(b,3.2,[.072,.13,.14]);drawBorderBuffer(b,1.91,ownerColors[r.owner]);drawBorderBuffer(b,.48,mixColor(ownerColors[r.owner],[.87,.81,.64],.57))}
+ for(const r of state.regions){if(!ownerColors[r.owner]||!campaignFog.seesRegion(r.id))continue;let b=borderBuffers.get(r.id);drawBorderBuffer(b,3.2,[.072,.13,.14]);drawBorderBuffer(b,1.91,ownerColors[r.owner]);drawBorderBuffer(b,.48,mixColor(ownerColors[r.owner],[.87,.81,.64],.57))}
  const pulse=steadyWarOutline?.85:(1+Math.cos(now/245))/2;
  for(const region of state.regions){
-  if(!isAtWar(state,'you',region.owner))continue;
+  if(!campaignFog.seesRegion(region.id)||!isAtWar(state,'you',region.owner))continue;
   const border=borderBuffers.get(region.id);
   drawBorderBuffer(border,4.2+pulse*2,[.28+pulse*.16,.05,.05]);
   drawBorderBuffer(border,1.4+pulse*1.8,[.68+pulse*.32,.09+pulse*.24,.10+pulse*.16]);
@@ -2787,8 +2843,10 @@ function drawBorders(now=0){gl.useProgram(borderProgram);gl.enableVertexAttribAr
  drawSelectedArmyRoutes();
  gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.useProgram(prog);for(const i of [borderLoc.position,borderLoc.direction,borderLoc.side])if(i!==loc.p&&i!==loc.c)gl.disableVertexAttribArray(i);gl.enableVertexAttribArray(loc.p);gl.enableVertexAttribArray(loc.c);
 }
-function resize(){let d=Math.min(2,devicePixelRatio||1),s=cachedScale;if(!(s>0.05&&s<=2))s=1;let w=Math.max(1,Math.floor(canvas.clientWidth*d*s)),h=Math.max(1,Math.floor(canvas.clientHeight*d*s));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);dirtyLabels=true}}
+let viewportWidth=0,viewportHeight=0;
+function resize(){viewportWidth=canvas.clientWidth;viewportHeight=canvas.clientHeight;let d=Math.min(2,devicePixelRatio||1),s=cachedScale;if(!(s>0.05&&s<=2))s=1;let w=Math.max(1,Math.floor(viewportWidth*d*s)),h=Math.max(1,Math.floor(viewportHeight*d*s));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);dirtyLabels=true}}
 let cachedMapView=null,atlasTarget=false,atlasProgress=0,atlasPitch=0,atlasClock=null,atlasCenterAtMinimum=null;
+let wheelInput=null,wheelZoom=null;
 const CAMERA_EDGE_OVERHANG=.30;
 const atlasMotionPreference=window.matchMedia('(prefers-reduced-motion: reduce)');
 function atlasAvailable(){return state.started&&diplomaticAtlas.ready&&!mode&&!councilMapOrder}
@@ -2816,21 +2874,25 @@ function updateAtlasPresentation(now){
   dirtyLabels=true;
  }
 }
-function mapView(){
- const width=canvas.clientWidth,height=canvas.clientHeight,baseTilt=cam.tilt??DEFAULT_CAMERA_TILT;
- const {scale:baseScale,yaw=0}=cam;
- const atlas=atlasAvailable(),progress=atlasProgress;
+function cameraProjection(width,height,baseScale,yaw,baseTilt,atlas,progress){
  const opacity=atlasEase(Math.min(1,progress/.68));
  const paper=atlasEase(Math.max(0,(progress-.68)/.32));
  const cartographic=progress>=.44;
- const old=cachedMapView;
- if(old&&old.x===cam.x&&old.z===cam.z&&old.baseScale===baseScale&&old.baseTilt===baseTilt&&old.yaw===yaw&&old.width===width&&old.height===height&&old.atlas===atlas&&old.progress===progress&&old.atlasPitch===atlasPitch)return old;
  const pitch=Math.atan(baseTilt),eased=atlasEase(atlasPitch);
  const tilt=Math.tan(pitch+(Math.atan(36)-pitch)*eased);
  const fit=(atlas||progress)&&height?Math.max(.0001,diplomaticAtlas.fit(width,height,yaw)):MIN_MAP_ZOOM;
  const fitBlend=Math.max(0,Math.min(1,(ATLAS_ENTER_ZOOM-baseScale)/(ATLAS_ENTER_ZOOM-MIN_MAP_ZOOM)));
  const scale=baseScale*(1-(1-Math.min(1,fit/MIN_MAP_ZOOM))*fitBlend);
- const c=Math.cos(yaw),s=Math.sin(yaw),norm=Math.hypot(1,tilt);
+ return {baseScale,baseTilt,yaw,width,height,atlas,progress,atlasPitch,opacity,paper,cartographic,scale,tilt,c:Math.cos(yaw),s:Math.sin(yaw),norm:Math.hypot(1,tilt)};
+}
+function mapView(){
+ const width=viewportWidth||canvas.clientWidth,height=viewportHeight||canvas.clientHeight,baseTilt=cam.tilt??DEFAULT_CAMERA_TILT;
+ const {scale:baseScale,yaw=0}=cam;
+ const atlas=atlasAvailable(),progress=atlasProgress;
+ const old=cachedMapView;
+ if(old&&old.x===cam.x&&old.z===cam.z&&old.baseScale===baseScale&&old.baseTilt===baseTilt&&old.yaw===yaw&&old.width===width&&old.height===height&&old.atlas===atlas&&old.progress===progress&&old.atlasPitch===atlasPitch)return old;
+ const projection=cameraProjection(width,height,baseScale,yaw,baseTilt,atlas,progress);
+ const {c,s,tilt,scale,norm}=projection;
  if(width&&height){
   const [left,top,right,bottom]=sheetBounds;
   const halfAcross=width/(height*scale),halfDown=norm/(scale*tilt);
@@ -2841,7 +2903,7 @@ function mapView(){
   cam.x=limit(cam.x,left,right,Math.abs(c)*halfAcross+Math.abs(s)*halfDown);
   cam.z=limit(cam.z,top,bottom,Math.abs(s)*halfAcross+Math.abs(c)*halfDown);
  }
- return cachedMapView={x:cam.x,z:cam.z,baseScale,baseTilt,yaw,width,height,atlas,progress,atlasPitch,opacity,paper,cartographic,scale,tilt,c,s,norm};
+ return cachedMapView={x:cam.x,z:cam.z,...projection};
 }
 function cameraUniforms(u){const view=mapView();gl.uniform2f(u.orientation,view.c,view.s);gl.uniform1f(u.tilt,view.tilt)}
 function project(x,z,y=0){
@@ -2849,11 +2911,11 @@ function project(x,z,y=0){
  const rx=v.c*dx-v.s*dz,rz=v.s*dx+v.c*dz;
  return {x:v.width/2+rx*zoom,y:v.height/2+(rz*v.tilt-y*(1-v.opacity))/v.norm*zoom};
 }
-function unproject(px,py){
- const v=mapView(),units=2/(v.height*v.scale),rx=(px-v.width/2)*units,screenZ=(py-v.height/2)*units;
+function unproject(px,py,v=mapView(),planeOnly=false,includeHeight=false){
+ const units=2/(v.height*v.scale),rx=(px-v.width/2)*units,screenZ=(py-v.height/2)*units;
  const base=screenZ*v.norm/v.tilt;
  const point=rz=>({x:v.x+v.c*rx+v.s*rz,z:v.z-v.s*rx+v.c*rz});
- if(v.opacity===1)return point(base);
+ if(v.opacity===1||planeOnly)return includeHeight?{...point(base),y:0}:point(base);
  const f=rz=>{const p=point(rz);return rz-base-surfaceHeight(p.x,p.z)*(1-v.opacity)/v.tilt};
  let previous=base+170/v.tilt,prevF=f(previous);
  for(let rz=previous-2;rz>=base-3/v.tilt;rz-=2){
@@ -2862,11 +2924,48 @@ function unproject(px,py){
    let low=rz,high=previous;
    for(let i=0;i<10;i++){const mid=(low+high)/2;if(f(mid)>0)high=mid;else low=mid}
    const hit=point((low+high)/2);
-   if(regionAt(state.regions,hit.x,hit.z)||!isSeaBackground(hit.x,hit.z))return hit;
+   if(regionAt(state.regions,hit.x,hit.z)||!isSeaBackground(hit.x,hit.z)){
+    return includeHeight?{...hit,y:surfaceHeight(hit.x,hit.z)}:hit;
+   }
   }
   previous=rz;prevF=value;
  }
- return point(base);
+ return includeHeight?{...point(base-(1-v.opacity)/v.tilt),y:-1}:point(base);
+}
+function updateWheelZoom(now){
+ if(wheelZoom&&(wheelZoom.camera!==cam||wheelZoom.scale!==cam.scale))wheelZoom=null;
+ if(wheelInput){
+  const {clientX,clientY,delta}=wheelInput;
+  wheelInput=null;
+  const current=mapView(),rect=canvas.getBoundingClientRect(),x=clientX-rect.left,y=clientY-rect.top;
+  const target=Math.max(MIN_MAP_ZOOM,Math.min(MAX_MAP_ZOOM,(wheelZoom?.target??cam.scale)*Math.exp(-delta*.001*preferences.zoomSpeed/100)));
+  if(target===cam.scale&&(!wheelZoom||wheelZoom.target===target))return;
+  if(!wheelZoom||now-wheelZoom.inputAt>160||Math.hypot(x-wheelZoom.x,y-wheelZoom.y)>1.5){
+   const onDesk=diplomaticAtlas.sheetPoints&&!diplomaticAtlas.contains(x,y);
+   const anchor=unproject(x,y,current,onDesk,true);
+   wheelZoom={camera:cam,scale:cam.scale,x,y,anchor,frameAt:now-16};
+  }
+  wheelZoom.target=target;
+  wheelZoom.inputAt=now;
+ }
+ if(!wheelZoom||cam.scale===wheelZoom.target)return;
+ const {x,y,anchor,target,frameAt}=wheelZoom;
+ const previous=cam.scale,gap=Math.log(target/previous);
+ const amount=atlasMotionPreference.matches?1:1-Math.exp(-Math.max(1,Math.min(40,now-frameAt))/38);
+ const next=Math.abs(gap)<.001||amount===1?target:previous*Math.exp(gap*amount);
+ const current=mapView();
+ const view=cameraProjection(current.width,current.height,next,current.yaw,current.baseTilt,current.atlas,current.progress);
+ const units=2/(view.height*view.scale),across=(x-view.width/2)*units;
+ const down=((y-view.height/2)*units*view.norm+anchor.y*(1-view.opacity))/view.tilt;
+ const desiredX=anchor.x-view.c*across-view.s*down,desiredZ=anchor.z+view.s*across-view.c*down;
+ Object.assign(cam,{scale:next,x:desiredX,z:desiredZ});
+ mapView();
+ // Once a limit is reached, release the impossible part of the cursor anchor.
+ anchor.x+=cam.x-desiredX;anchor.z+=cam.z-desiredZ;
+ wheelZoom.scale=next;wheelZoom.frameAt=now;
+ if(next===MIN_MAP_ZOOM&&previous!==next&&atlasAvailable())atlasCenterAtMinimum={x:cam.x,z:cam.z,elapsed:0};
+ dirtyLabels=true;
+ if(mode&&!councilMapOrder&&next===target)hoverPlacement(x,y);
 }
 function placementGroundAtScreen(px,py){
  const {c,s,tilt,scale,cartographic}=mapView();
@@ -2909,6 +3008,7 @@ function placementGroundAtScreen(px,py){
 }
 function moveCameraScreen(dx,dy){
  atlasCenterAtMinimum=null;
+ wheelZoom=null;
  const {c,s,tilt,scale,norm,height}=mapView();
  const sx=dx*2/(height*scale),sz=dy*2*norm/(height*scale*tilt);
  cam.x-=c*sx+s*sz;
@@ -2923,12 +3023,6 @@ function updateCamera(dt){
  const speed=280*dt*preferences.panSpeed/100;
  const dx=axis('cameraRight','cameraLeft'),dy=axis('cameraDown','cameraUp');
  if(dx||dy)moveCameraScreen(-dx*speed,-dy*speed);
- const rotate=axis('turnRight','turnLeft'),tilt=axis('tiltUp','tiltDown');
- if(rotate||tilt){
-  cam.yaw=(cam.yaw||0)+rotate*dt*.9;
-  cam.tilt=Math.max(.4,Math.min(1.8,(cam.tilt??DEFAULT_CAMERA_TILT)+tilt*dt*.8));
-  dirtyLabels=true;
- }
 }
 
 // Labels show a regional summary, not just the inhabitants of the capital city.
@@ -3090,7 +3184,7 @@ function capitalStars(region){
 }
 let labelsJob=null,labelEls=null,labelMeta=null,labelOverview=null;
 function labelsSignature(){
- let sig='';
+ let sig=campaignFog.landRevision+'|';
  for(const r of state.regions){
   const vassal=vassalFor(state,r),seat=vassal?.seatId===r.id?vassalSpecialization(vassal):'';
   sig+=r.owner+','+seat+','+(r.vassalId??'')+','+(realmCapitalId(state,r.owner)===r.id?1:0)+','+(cityAlerts.has(r.id)?1:0)+','+(cityUnrest.has(r.id)?1:0)+','+(cityAdvisors.get(r.id)?1:0)+','+(state.garrisons?.[r.id]?.troops||0)+'|';
@@ -3213,6 +3307,7 @@ function renderLabels(){
   const current=realmCapitalId(state,r.owner)===r.id;
   if(current)markedCapitals.add(r.id);
   const capital=current||originalOwner!==undefined;
+  if(!campaignFog.seesRegion(r.id))continue;
   const frontier=state.started&&r.owner==='neutral'&&adjacentToFaction(state,r,'you');
   const available=picking&&councilMapOrder.targets.has(r.id),advisors=cityAdvisors.get(r.id);
   const vassalSeat=vassalFor(state,r)?.seatId===r.id;
@@ -3243,7 +3338,7 @@ function renderLabels(){
  if(overview&&state.started){
   const byOwner=new Map();
   for(const r of state.regions){
-   if(r.owner==='neutral')continue;
+   if(r.owner==='neutral'||!campaignFog.seesRegion(r.id))continue;
    if(!byOwner.has(r.owner))byOwner.set(r.owner,[]);
    byOwner.get(r.owner).push(r);
   }
@@ -3603,7 +3698,10 @@ function rebuildRoads(){
 
 function selectedShipmentPath(){
  const ship=selectedCargo;
- return ship?.path?.length>1&&state.economy?.shipments.includes(ship)?ship.path:null;
+ if(!(ship?.path?.length>1&&state.economy?.shipments.includes(ship)&&shipmentOwner(ship)==='you'))return null;
+ const endpoints=[ship.sourceTradeRegionId,ship.destinationPortRegionId,ship.destinationRegionId,ship.targetId,
+  ship.kind==='export'?realmCapitalId(state,ship.buyer):null];
+ return endpoints.every(id=>id==null||campaignFog.seesRegion(id))?ship.path:null;
 }
 function drawSelectedRoute(){
  const ship=selectedCargo,path=selectedShipmentPath();
@@ -3662,6 +3760,8 @@ function inMapViewport(x,z,height=0,margin=85){
 
 const shipModels=new Map();
 function shipModel(color,war=false,detailed=true,moored=false){
+ const replacement=globalThis.gameMods?.model(war?'unit.warship':'unit.merchant');
+ if(replacement)return replacement;
  const key=[color.join(','),war,detailed,moored].join(':');
  if(shipModels.has(key))return shipModels.get(key);
  const out=[],wood=modelMaterial([.42,.28,.17],'timber'),rail=modelMaterial([.64,.43,.25],'timber'),cloth=modelMaterial([.86,.78,.59],'cloth');
@@ -3772,7 +3872,7 @@ function drawFleet(){
  const vertices=[];
  for(const ship of state.warships){
   const {point,heading:targetHeading}=navalVisualPose(ship,simClock);
-  if(!inMapViewport(point.x,point.z,4)||!navigableWater(point)) continue;
+  if(!campaignFog.seesActor(ship.owner,point)||!inMapViewport(point.x,point.z,4)||!navigableWater(point)) continue;
   const now=performance.now(),turnAmount=1-Math.exp(-Math.min(100,now-(ship.visualAt??now))/115);
   const previous=ship.visualHeading??targetHeading;
   const heading=previous+Math.atan2(Math.sin(targetHeading-previous),Math.cos(targetHeading-previous))*turnAmount;
@@ -3797,8 +3897,11 @@ function drawFleet(){
 }
 
 function renderFleet(){
- const ships=state.warships||[];
- if(selectedWarship&&!ships.includes(selectedWarship)){
+ const ships=(state.warships||[]).filter(ship=>{
+  const {point}=navalVisualPose(ship,simClock);
+  return campaignFog.seesActor(ship.owner,point)&&inMapViewport(point.x,point.z,6);
+ });
+ if(selectedWarship&&!state.warships?.includes(selectedWarship)){
   selectedWarship=null;
   $('placement').hidden=true;
  }
@@ -3810,6 +3913,7 @@ function renderFleet(){
    marker.type='button';
    marker.addEventListener('pointerdown',e=>e.stopPropagation());
    marker.onclick=()=>{
+    if(!campaignFog.seesActor(ship.owner,navalVisualPose(ship,simClock).point))return;
     if(ship.owner==='you') selectWarship(ship);
     else if(selectedWarship) issueNavalOrder(navalPosition(ship));
     else flash('Корабль соперника · корпус '+Math.ceil(ship.hull??100)+'%');
@@ -3936,7 +4040,7 @@ function drawHarborUnloading(out){
  for(const [key,event] of active){
   const t=(now-event.start)/2.8,f=event.frame;
   if(t>=1){active.delete(key);continue}
-  if(t<0||!inMapViewport(f.berth.x,f.berth.z,2))continue;
+  if(t<0||!campaignFog.seesActor(event.owner,f.berth)||!inMapViewport(f.berth.x,f.berth.z,2))continue;
   const paint=FACTION_COLORS[event.owner]||FACTION_COLORS.you;
   placeShip(out,shipModel(paint,false,cam.scale>=.006,true),f.berth.x,-1.15,f.berth.z,event.heading);
   const parts=[],rise=Math.sin(t*Math.PI);
@@ -4013,6 +4117,11 @@ for(const z of [-.072,.072]){
 const wagonCargoColors={grain:[.8,.69,.38],wood:[.48,.34,.23],iron:[.55,.56,.56],cloth:[.68,.44,.47],equipment:[.72,.52,.27]};
 const specialWagonLoads={wood:timberCartLoad,iron:oreCartLoad,cloth:clothCartLoad,grain:wagonSacks};
 function wagonModel(close,ship){
+ const replacement=globalThis.gameMods?.model('unit.wagon');
+ if(replacement){
+  if(!wagonModels.has(replacement))wagonModels.set(replacement,packStaticActor(replacement));
+  return wagonModels.get(replacement);
+ }
  const good=ship.good,tiers=ship.amount>0?cargoTiers(ship.amount):0;
  const column=close?(ship.kind==='petition'?2:ship.kind==='export'||ship.kind==='tradeReturn'?1:0):0;
  const cargo=close&&['supply','botSupply','industry'].includes(ship.kind)?ship.cargo:null;
@@ -4129,7 +4238,7 @@ function drawCarts(){
   if(!campaignCargoVisible(ship))continue;
   const progress=cargoProgress(ship);
   const point=pointOnRoute(ship.path,progress);
-  if(!inMapViewport(point.x,point.z,3,145))continue;
+  if(!visibleShipment(ship,point)||!inMapViewport(point.x,point.z,3,145))continue;
   visible.push({ship,progress,point,priority:cargoVisualPriority(ship),
    gap:(point.x-cam.x)**2+(point.z-cam.z)**2});
  }
@@ -4238,7 +4347,18 @@ function drawSelectedArmyRoutes(){
 function armyPathSample(m,at){if(m._lengthPath!==m.path){m._lengthPath=m.path;m._heights=m.path.map(p=>roadGround(p.x,p.z));m._lengths=[0];for(let i=1;i<m.path.length;i++)m._lengths.push(m._lengths[i-1]+distance(m.path[i-1],m.path[i]));m._length=m._lengths.at(-1)}let d=Math.max(0,Math.min(m._length,at)),lo=1,hi=m._lengths.length-1;while(lo<hi){let mid=(lo+hi)>>1;if(m._lengths[mid]<d)lo=mid+1;else hi=mid}let a=m.path[lo-1],b=m.path[lo],length=m._lengths[lo]-m._lengths[lo-1],t=length?(d-m._lengths[lo-1])/length:0;return {x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,y:m._heights[lo-1]+(m._heights[lo]-m._heights[lo-1])*t,angle:Math.atan2(b.z-a.z,b.x-a.x)}}
 const infantryModels=[],armyPaintHeading=new WeakMap();
 const marchInstances=gl.createBuffer(),battleInstances=gl.createBuffer();
+function packStaticActor(model){
+ const data=new Float32Array(model.length/6*9);
+ for(let i=0,j=0;i<model.length;i+=6,j+=9)for(let k=0;k<6;k++)data[j+k]=model[i+k];
+ const buffer=gl.createBuffer();
+ gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+ gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+ return {buffer,count:data.length/9};
+}
 function infantryModel(detail){
+ const replacement=globalThis.gameMods?.model('unit.infantry');
+ if(replacement)return infantryModels[0]??=packStaticActor(replacement);
+
  if(infantryModels[detail])return infantryModels[detail];
  const mesh=[];
  const steel=modelMaterial([.68,.75,.78],'metal'),leather=modelMaterial([.24,.17,.13],'leather'),skin=modelMaterial([.72,.54,.38],'leather');
@@ -4300,6 +4420,7 @@ function drawMarches(){
  for(const march of state.armyMoves||[]){
   const elapsed=armyMarchElapsed(march,simClock),travel=routeDistanceAt(march.path,elapsed/march.duration);
   const lead=armyPathSample(march,travel);
+  if(!campaignFog.seesActor(march.owner,lead))continue;
   armyPaintHeading.set(march,lead.angle);
   if(march.path.landingId!=null&&travel>=march.path.seaStart&&travel<=march.path.seaEnd){
    if(inMapViewport(lead.x,lead.z,4)&&navigableWater(lead))transports.push({...lead,color:FACTION_COLORS[march.owner]||FACTION_COLORS.you});
@@ -4308,7 +4429,7 @@ function drawMarches(){
   if(!march.inBattle&&inMapViewport(lead.x,lead.z,lead.y,170))visible.push({march,travel,lead,elapsed});
  }
  for(const march of state.fieldArmies||[]){
-  if(!march.generalSlot||march.inBattle||march.troops<=0||!march.location?.point)continue;
+  if(!march.generalSlot||march.inBattle||march.troops<=0||!march.location?.point||!campaignFog.seesActor(march.owner,march.location.point))continue;
   const {x,z}=march.location.point,y=roadGround(x,z);
   if(inMapViewport(x,z,y,120))visible.push({march,lead:{x,y,z,angle:armyPaintHeading.get(march)??-.76},elapsed:0});
  }
@@ -4352,6 +4473,7 @@ let battleBuffer=null;
 function drawBattles(now){
  const battles=state.battlePairs||[],out=[],poses=[],phase=now*.004,detail=cam.scale>=.006;
  for(const battle of battles){
+  if(!visibleBattle(battle))continue;
   const p=battle.point,ground=roadGround(p.x,p.z)+1;
   if(!inMapViewport(p.x,p.z,ground))continue;
   for(const side of [-1,1]){
@@ -4477,9 +4599,13 @@ function issueSingleArmyOrder(location,targetOwner=null){
   renderMarches();
  });
 }
+let inspectedRetinue=null;
 function clickArmyBadge(item,event){
+ if(!campaignFog.seesActor(item.owner,item.point))return;
+ inspectedRetinue=null;
  if(selectedWarship){selectedWarship=null;$('placement').hidden=true}
  if(item.house&&item.owner==='you'){
+  inspectedRetinue={kind:'retinue',selection:item.selection,ref:item.key};
   selectedCargo=null;selectedCargoGroup=[];selectedArmy=null;selectedGroup=[];
   $('object-title').textContent='ВОЙСКО ФЕОДАЛА';
   $('cargo-info').textContent=vassalDisplayName(state,item.house)+' · '+item.troops+' солдат · '+(item.key.vassalOrder||item.label);
@@ -4583,20 +4709,23 @@ function renderMarches(){
   }):[];
  for(const region of state.regions){
   const g=state.garrisons?.[region.id];
-  if(g&&g.troops>0&&g.owner===region.owner){
+  if(g&&g.troops>0&&g.owner===region.owner&&campaignFog.seesRegion(region.id)){
    items.push({key:g,owner:g.owner,house:vassalFor(state,region),troops:g.troops,point:region.slots[0],
     selection:{kind:'garrison',regionId:region.id},label:'Гарнизон · '+region.city,icon:'♜'});
   }
  }
  for(const unit of state.fieldArmies||[]){
+  if(!campaignFog.seesActor(unit.owner,unit.location.point))continue;
   items.push({key:unit,owner:unit.owner,house:vassalById(state,unit.vassalId,unit.owner),troops:unit.troops,point:unit.location.point,
    selection:{kind:'unit',unit},label:unit.inBattle?'Идёт бой':unit.rebellion?'Повстанцы':'Армия на привале',icon:'⚔'});
  }
  for(const unit of state.armyMoves||[]){
   const elapsed=armyMarchElapsed(unit,simClock),progress=elapsed/unit.duration;
+  const point=pointOnRoute(unit.path,progress);
+  if(!campaignFog.seesActor(unit.owner,point))continue;
   const label=unit.inBattle?'Идёт бой':unit.gateId?'Осада ворот':unit.waiting?'Ожидает':
    'В пути · '+Math.ceil(unit.duration-elapsed)+' сек.';
-  items.push({key:unit,owner:unit.owner,house:vassalById(state,unit.vassalId,unit.owner),troops:unit.troops,point:pointOnRoute(unit.path,progress),
+  items.push({key:unit,owner:unit.owner,house:vassalById(state,unit.vassalId,unit.owner),troops:unit.troops,point,
    selection:{kind:'unit',unit},moving:true,label,icon:unit.gateId?'♜':'⚑'});
  }
  const byKey=new Map(items.map(item=>[item.key,item])),stacks=new Map();
@@ -4696,7 +4825,7 @@ function drawWorkshopActivity(now){
  const distant=cam.scale<.006,time=now/1000,v=[];
  if(!state.started||(distant&&!pilotLand))return;
  for(const r of state.regions){
-  if(distant&&r.id!==pilotLand.region)continue;
+  if(!campaignFog.seesRegion(r.id)||distant&&r.id!==pilotLand.region)continue;
   if(r.owner!=='you'&&!state.factions?.[r.owner])continue;
   for(const b of r.buildings){
    if(b.type==='iron'){
@@ -4763,7 +4892,7 @@ const launch=$('commission-warship'),warshipCost=landDevelopmentPrice(state,WARS
  launch.hidden=b.type!=='port'||!canDevelopLand(state,region);
  if(b.type==='port'){
   const built=state.warships?.find(ship=>ship.owner==='you'&&ship.homeId===region.id);
-  launch.textContent=built?'ВЫБРАТЬ КОРАБЛЬ':'ПОСТРОИТЬ КОРАБЛЬ · '+warshipCost+' ЗЛ. · 20 ДЕР. · 8 ЖЕЛ.';
+  launch.textContent=built?'ВЫБРАТЬ КОРАБЛЬ':'ПОСТРОИТЬ КОРАБЛЬ · '+warshipCost+' ЗЛ. · '+WARSHIP_COST.wood+' ДЕР. · '+WARSHIP_COST.iron+' ЖЕЛ.';
   launch.disabled=!built&&(state.gold<warshipCost||state.economy.stocks.wood<WARSHIP_COST.wood||state.economy.stocks.iron<WARSHIP_COST.iron||!portWaterCell(b));
  }
  const lane=b.route?.seaSupply;
@@ -4820,7 +4949,12 @@ $('commission-warship').onclick=()=>{
 };
 
 $('building-upgrade').onclick=()=>{if(!selectedBuilding)return;let {region,building}=selectedBuilding,result=upgradeBuilding(state,region,building);if(!result.ok){flash(result.reason);return}buildingsBuffer=geometryForBuildings();updateUI();updateBuildingDetails();showGain({x:building.x,z:building.z},building.type==='city'?'↑ '+cityHousing(building)+' мест':'↑ '+building.product.rate+' / мин','upgrade');flash(TYPES[building.type].name+' · уровень '+building.level)};
-function cargoDescription(ship){let realm=shipmentOwner(ship),capital=state.regions.find(r=>r.id===realmCapitalId(state,realm)),home=capital?.city||'столица',tradeHome=tradeCenter(state,ship.marketId,realm)?.city||home,owner=state.factions?.[ship.owner],buyer=state.factions?.[ship.buyer],seller=state.factions?.[ship.seller],regionCity=f=>state.regions.find(r=>r.id===f?.regionId)?.city||'соперник';let label,origin,destination;
+function cargoRegionName(id,fallback){
+ const region=state.regions.find(r=>r.id===id);
+ if(!region)return fallback;
+ return campaignFog.seesRegion(id)?region.city:'Неизвестный город';
+}
+function cargoDescription(ship){let realm=shipmentOwner(ship),capital=state.regions.find(r=>r.id===realmCapitalId(state,realm)),home=capital?.city||'столица',tradeHome=tradeCenter(state,ship.marketId,realm)?.city||home,owner=state.factions?.[ship.owner],buyer=state.factions?.[ship.buyer],seller=state.factions?.[ship.seller],regionCity=f=>cargoRegionName(f?.regionId,'соперник');let label,origin,destination;
  if(ship.kind==='industry'){
   label=({materials:'Сырьё для оружейной мастерской',equipment:'Снаряжение в столицу',return:'Возврат сырья'})[ship.industryPurpose];
   origin=state.regions.find(r=>r.id===ship.originRegion)?.city||'склад';
@@ -4831,9 +4965,9 @@ function cargoDescription(ship){let realm=shipmentOwner(ship),capital=state.regi
   destination=state.regions.find(r=>r.id===ship.grainDestination)?.city||'город';
  }else if(ship.kind==='petitionReturn'){
   label='Поселенцы возвращаются';
-  origin=state.regions.find(r=>r.id===ship.targetId)?.city||'поворот на маршруте';
+  origin=cargoRegionName(ship.targetId,'поворот на маршруте');
   destination=state.regions.find(r=>r.id===(ship.returnCapitalId??ship.originRegionId))?.city||home;
- }else if(ship.kind==='petition'){label=ship.mode==='sea'?'Морское посольство':'Обоз поселенцев';origin=state.regions.find(r=>r.id===ship.originRegionId)?.city||(ship.owner==='you'?home:regionCity(owner));destination=state.regions.find(r=>r.id===ship.targetId)?.city||'герцогство'}else if(ship.kind==='tradeReturn'){label='Торговец возвращается';origin='рынок';destination=tradeHome}else if(ship.kind==='returnTrade'){label='Возврат груза';origin='прерванный маршрут';destination=tradeHome}else if(ship.kind==='loot'){label='Захваченная добыча';origin='место перехвата';destination=ship.owner==='you'?home:regionCity(owner)}else if(ship.kind==='botSeaTrade'){label=ship.mode==='sea'?'Морской купец':'Купеческий караван';origin=regionCity(owner);destination=ship.mode==='sea'?(state.regions.find(r=>r.id===ship.destinationPortRegionId)?.city||'порт')+' · порт':ship.buyer==='you'?home:regionCity(buyer)}else if(ship.kind==='export'){label=ship.mode==='sea'?'Морской торговый караван':'Торговый караван · Продажа';origin=tradeHome;destination=ship.mode==='sea'?(state.regions.find(r=>r.id===ship.destinationPortRegionId)?.city||'порт')+' · порт':state.regions.find(r=>r.id===(ship.destinationRegionId??realmCapitalId(state,ship.buyer)))?.city||regionCity(buyer)}else if(ship.kind==='import'){label=ship.domesticPurchase?'Закупка феодала · '+ship.value+' зл.':'Покупка';origin=state.regions.find(r=>r.id===ship.sourceTradeRegionId)?.city||regionCity(seller);destination=state.regions.find(r=>r.id===ship.departureRegionId)?.city||home}else if(ship.kind==='botSupply'){label=ship.seaSupply?'Морское снабжение соперника':'Сборный обоз соперника';origin=state.regions.find(r=>r.id===ship.originRegion)?.city||'герцогство';destination=regionCity(owner)}else{const market=tradeCenter(state,ship.supplyMarketId);label=market?'Поставка на торговый склад':ship.marketTransfer!=null?'Запасы в столицу':ship.seaSupply?'Морское снабжение':'Сборная поставка в столицу';origin=state.regions.find(r=>r.id===ship.originRegion)?.city||'герцогство';destination=market?.city||home}let left=Math.max(0,Math.ceil(ship.duration-ship.elapsed-simClock));let factionId=shipmentOwner(ship),whose=factionId==='you'?(ship.seaSupply?'Ваш груз':'Ваш обоз'):'Обоз: '+regionCity(state.factions?.[factionId]);return whose+' · '+label+' · '+(ship.kind==='tradeReturn'?'без груза':(ship.cargo?Object.entries(ship.cargo).map(([g,n])=>GOODS_LABELS[g]+' '+n).join(', '):GOODS_LABELS[ship.good]+' '+ship.amount)+' ед.')+' · '+origin+' → '+destination+(ship.kind==='export'?' · путь '+Math.round(ship.tradeDistance||routeLength(ship.path))+(ship.mode==='sea'?' ед.':' / '+Math.round(ship.tradeRange||tradeRange(state))+' ед.')+' · выручка '+ship.value.toFixed(1)+' зл. после доставки · пошлина страны покупателя '+(ship.value*.15).toFixed(1)+' зл.':'')+(ship.seaSupply?' · через '+state.regions.find(r=>r.id===ship.seaSupply.departureId)?.city+' и '+state.regions.find(r=>r.id===ship.seaSupply.arrivalId)?.city:'')+(ship.kind==='petitionReturn'?' · возвращает '+ship.fee+' зл.':'')+(ship.supplyBlocked?' · пункт назначения недоступен':(ship.routeRisk?' · риск перехвата':ship.warDetour?' · маршрут в обход':'')+' · '+left+' сек.')}
+ }else if(ship.kind==='petition'){label=ship.mode==='sea'?'Морское посольство':'Обоз поселенцев';origin=state.regions.find(r=>r.id===ship.originRegionId)?.city||(ship.owner==='you'?home:regionCity(owner));destination=cargoRegionName(ship.targetId,'герцогство')}else if(ship.kind==='tradeReturn'){label='Торговец возвращается';origin='рынок';destination=tradeHome}else if(ship.kind==='returnTrade'){label='Возврат груза';origin='прерванный маршрут';destination=tradeHome}else if(ship.kind==='loot'){label='Захваченная добыча';origin='место перехвата';destination=ship.owner==='you'?home:regionCity(owner)}else if(ship.kind==='botSeaTrade'){label=ship.mode==='sea'?'Морской купец':'Купеческий караван';origin=regionCity(owner);destination=ship.mode==='sea'?(cargoRegionName(ship.destinationPortRegionId,'порт'))+' · порт':ship.buyer==='you'?home:regionCity(buyer)}else if(ship.kind==='export'){label=ship.mode==='sea'?'Морской торговый караван':'Торговый караван · Продажа';origin=tradeHome;destination=ship.mode==='sea'?(cargoRegionName(ship.destinationPortRegionId,'порт'))+' · порт':cargoRegionName(ship.destinationRegionId??realmCapitalId(state,ship.buyer),regionCity(buyer))}else if(ship.kind==='import'){label=ship.domesticPurchase?'Закупка феодала · '+ship.value+' зл.':'Покупка';origin=cargoRegionName(ship.sourceTradeRegionId,regionCity(seller));destination=state.regions.find(r=>r.id===ship.departureRegionId)?.city||home}else if(ship.kind==='botSupply'){label=ship.seaSupply?'Морское снабжение соперника':'Сборный обоз соперника';origin=cargoRegionName(ship.originRegion,'герцогство');destination=regionCity(owner)}else{const market=tradeCenter(state,ship.supplyMarketId);label=market?'Поставка на торговый склад':ship.marketTransfer!=null?'Запасы в столицу':ship.seaSupply?'Морское снабжение':'Сборная поставка в столицу';origin=cargoRegionName(ship.originRegion,'герцогство');destination=market?.city||home}let left=Math.max(0,Math.ceil(ship.duration-ship.elapsed-simClock));let factionId=shipmentOwner(ship),whose=factionId==='you'?(ship.seaSupply?'Ваш груз':'Ваш обоз'):'Обоз: '+regionCity(state.factions?.[factionId]);return whose+' · '+label+' · '+(ship.kind==='tradeReturn'?'без груза':(ship.cargo?Object.entries(ship.cargo).map(([g,n])=>GOODS_LABELS[g]+' '+n).join(', '):GOODS_LABELS[ship.good]+' '+ship.amount)+' ед.')+' · '+origin+' → '+destination+(ship.kind==='export'?' · путь '+Math.round(ship.tradeDistance||routeLength(ship.path))+(ship.mode==='sea'?' ед.':' / '+Math.round(ship.tradeRange||tradeRange(state))+' ед.')+' · выручка '+ship.value.toFixed(1)+' зл. после доставки · пошлина страны покупателя '+(ship.value*.15).toFixed(1)+' зл.':'')+(ship.seaSupply?' · через '+cargoRegionName(ship.seaSupply.departureId,'порт')+' и '+cargoRegionName(ship.seaSupply.arrivalId,'порт'):'')+(ship.kind==='petitionReturn'?' · возвращает '+ship.fee+' зл.':'')+(ship.supplyBlocked?' · пункт назначения недоступен':(ship.routeRisk?' · риск перехвата':ship.warDetour?' · маршрут в обход':'')+' · '+left+' сек.')}
 function cargoVisualPriority(ship){
  return ship===selectedCargo?4:selectedCargoGroup.includes(ship)?3:
   ['export','petition','petitionReturn','loot','botSeaTrade'].includes(ship.kind)?2:shipmentOwner(ship)==='you'?1:0;
@@ -4845,7 +4979,7 @@ function visibleCargoBadges(){
   if(!campaignCargoVisible(ship))continue;
   const progress=cargoProgress(ship);
   const p=pointOnRoute(ship.path,progress);
-  if(!inMapViewport(p.x,p.z,3,160))continue;
+  if(!visibleShipment(ship,p)||!inMapViewport(p.x,p.z,3,160))continue;
   const screen=project(p.x,p.z,roadGround(p.x,p.z)+4);
   if(screen.x<-30||screen.y<-30||screen.x>canvas.clientWidth+30||screen.y>canvas.clientHeight+30)continue;
   visible.push({ship,screen,priority:cargoVisualPriority(ship)});
@@ -4862,7 +4996,7 @@ function visibleCargoBadges(){
  }
  return out;
 }
-function renderCargo(){const layer=$('cargo-layer'),shipments=visibleCargoBadges(),live=new Set(shipments.map(e=>e.ship));for(const [ship,el] of cargoElements)if(!live.has(ship)){el.remove();cargoElements.delete(ship)}let previousCargoGroup=selectedCargoGroup.length;selectedCargoGroup=selectedCargoGroup.filter(ship=>state.economy?.shipments.includes(ship));if(previousCargoGroup&&!selectedCargoGroup.length&&!selectedCargo)$('cargo-inspector').hidden=true;else if(selectedCargoGroup.length&&!selectedGroup.length){$('object-title').textContent='ВЫБРАНО ОБОЗОВ: '+selectedCargoGroup.length;$('cargo-info').textContent='Обозы выполняют свои маршруты автоматически.'}if(selectedCargo&&!state.economy?.shipments.includes(selectedCargo)){selectedCargo=null;$('cargo-inspector').hidden=true}if(selectedCargo){let desc=cargoDescription(selectedCargo);const label=localizedLabel(desc);if($('cargo-info').textContent!==label)$('cargo-info').textContent=label}for(const {ship,screen} of shipments){let el=cargoElements.get(ship);if(!el){el=document.createElement('button');el.className='cargo-badge cargo-'+ship.good+(ship.kind==='petition'||ship.kind==='petitionReturn'?' cargo-petition':'');el.addEventListener('pointerdown',e=>e.stopPropagation());el.addEventListener('click',e=>{e.stopPropagation();if(selectedWarship&&ship.mode==='sea'){
+function renderCargo(){const layer=$('cargo-layer'),shipments=visibleCargoBadges(),live=new Set(shipments.map(e=>e.ship));for(const [ship,el] of cargoElements)if(!live.has(ship)){el.remove();cargoElements.delete(ship)}let previousCargoGroup=selectedCargoGroup.length;selectedCargoGroup=selectedCargoGroup.filter(ship=>state.economy?.shipments.includes(ship));if(previousCargoGroup&&!selectedCargoGroup.length&&!selectedCargo)$('cargo-inspector').hidden=true;else if(selectedCargoGroup.length&&!selectedGroup.length){$('object-title').textContent='ВЫБРАНО ОБОЗОВ: '+selectedCargoGroup.length;$('cargo-info').textContent='Обозы выполняют свои маршруты автоматически.'}if(selectedCargo&&(!state.economy?.shipments.includes(selectedCargo)||!visibleShipment(selectedCargo))){selectedCargo=null;$('cargo-inspector').hidden=true}if(selectedCargo){let desc=cargoDescription(selectedCargo);const label=localizedLabel(desc);if($('cargo-info').textContent!==label)$('cargo-info').textContent=label}for(const {ship,screen} of shipments){let el=cargoElements.get(ship);if(!el){el=document.createElement('button');el.className='cargo-badge cargo-'+ship.good+(ship.kind==='petition'||ship.kind==='petitionReturn'?' cargo-petition':'');el.addEventListener('pointerdown',e=>e.stopPropagation());el.addEventListener('click',e=>{e.stopPropagation();if(!visibleShipment(ship))return;if(selectedWarship&&ship.mode==='sea'){
  if(shipmentOwner(ship)==='you'){
   const result=orderEscort(state,selectedWarship,ship);
   if(result.ok) {flash('Назначено сопровождение');renderFleet()} else flash(result.reason);
@@ -4879,6 +5013,7 @@ let unloadingWagons=[],musterFeedback=[],mapFeedbackBuffer=null;
 const feedbackMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
 const motionReduced=()=>!!feedbackMotion?.matches;
 function positionMapFeedback(el,{point,offset}){
+ if(!campaignFog.seesPoint(point.x,point.z)){el.hidden=true;return}
  const p=project(point.x,point.z,roadGround(point.x,point.z)+offset);
  el.hidden=p.x<-40||p.y<-40||p.x>canvas.clientWidth+40||p.y>canvas.clientHeight+40;
  el.style.left=p.x+'px';el.style.top=p.y+'px';
@@ -5061,10 +5196,10 @@ function drawMapFeedbackGeometry(){
  musterFeedback=musterFeedback.filter(entry=>time-entry.start<1.6);
  if(cam.scale<.0054)return;
  if(campaignCargoMode!=='hidden')for(const entry of unloadingWagons){
-  if(inMapViewport(entry.point.x,entry.point.z,4))paintReceivingWagon(verts,entry,Math.max(0,time-entry.start)/1.55);
+  if(campaignFog.seesActor(entry.owner,entry.point)&&inMapViewport(entry.point.x,entry.point.z,4))paintReceivingWagon(verts,entry,Math.max(0,time-entry.start)/1.55);
  }
  if(!motionReduced())for(const entry of musterFeedback){
-  if(inMapViewport(entry.point.x,entry.point.z,4))drawCouncilMuster(verts,entry,Math.max(0,time-entry.start)/1.6);
+  if(campaignFog.seesActor(entry.owner,entry.point)&&inMapViewport(entry.point.x,entry.point.z,4))drawCouncilMuster(verts,entry,Math.max(0,time-entry.start)/1.6);
  }
  if(!verts.length)return;
  mapFeedbackBuffer??={buffer:gl.createBuffer(),count:0};
@@ -5220,6 +5355,7 @@ function paintDiplomaticMap(view){
   dirtyLabels=true;
   diplomaticAtlas.canvas.hidden=opacity===0;
   diplomaticAtlas.canvas.style.opacity=String(opacity);
+  canvas.style.opacity=String(1-opacity*opacity);
   const app=$('app');
   app.classList.toggle('atlas-on-table',paper===1);
   const labels=.2+.8*atlasEase(Math.min(1,Math.abs(progress-.44)/.20));
@@ -5228,12 +5364,12 @@ function paintDiplomaticMap(view){
  }
  if(!opacity){
   if(view.atlas&&view.baseScale<ATLAS_TILT_START*1.25)
-   diplomaticAtlas.prepareSurface(state.regions,atlasBorderEdges,FACTION_COLORS,preferences.trees);
+   diplomaticAtlas.prepareSurface(state.regions,atlasBorderEdges,FACTION_COLORS,preferences.trees,campaignFog);
   return;
  }
  const selection=selectedArmy?[selectedArmy]:selectedGroup;
  const routes=selection.map(item=>item.unit).filter(unit=>unit?.path?.length>1&&state.armyMoves.includes(unit)).map(unit=>unit.path);
- diplomaticAtlas.render(view,state.regions,atlasBorderEdges,FACTION_COLORS,state.selected,routes,preferences.trees,selectedShipmentPath());
+ diplomaticAtlas.render(view,state.regions,atlasBorderEdges,FACTION_COLORS,state.selected,routes,preferences.trees,selectedShipmentPath(),campaignFog);
 }
 function drawDiplomaticMarkers(now){
  if(dirtyLabels)renderLabels();
@@ -5255,9 +5391,10 @@ function draw(now=0){
  if(recapPlayback){drawCampaignReplay(now);fpsFrames++;return}
  runVisualJobs();
  resize();if(lastFrame!==null&&!document.hidden)updateCamera(Math.max(0,Math.min(.05,(now-lastFrame)/1000)));if(lastFrame!==null&&!document.hidden&&!warAlerts.length&&state.started&&globalThis.gameShell?.playing!==false&&!(state.campaign?.result&&!state.campaign.exploring)){simClock+=Math.max(0,Math.min(.25,(now-lastFrame)/1000));while(simClock>=1){const t0=performance.now();stepEconomy(state,1);const t1=performance.now();rebuildParcelSurfaces();const t2=performance.now();if(state.economy.roadTraffic?.size&&state.economy.seconds>=trafficRebuildAt)rebuildTrafficRoads();const t3=performance.now();drainEconomyEffects();const t4=performance.now();simClock-=1;updateUI();const t5=performance.now();simTimings.economy=t1-t0;simTimings.surfaces=t2-t1;simTimings.traffic=t3-t2;simTimings.effects=t4-t3;simTimings.ui=t5-t4;simTimings.count++;if(t1-t0>simTimings.worstEconomy)simTimings.worstEconomy=t1-t0;if(t2-t1>simTimings.worstSurfaces)simTimings.worstSurfaces=t2-t1;if(t3-t2>simTimings.worstTraffic)simTimings.worstTraffic=t3-t2;if(t4-t3>simTimings.worstEffects)simTimings.worstEffects=t4-t3;if(t5-t4>simTimings.worstUi)simTimings.worstUi=t5-t4}}lastFrame=now;if(!document.hidden&&!warAlerts.length&&globalThis.gameShell?.playing!==false)runQueuedBotActions();
+ autosaveCampaign();
  if(now<retryRenderAt)return;
  try{
-  prepareAtlasWoods();updateAtlasPresentation(now);
+  updateCampaignFog();prepareAtlasWoods();updateWheelZoom(now);updateAtlasPresentation(now);
   const view=mapView();paintDiplomaticMap(view);
   if(view.opacity===1)drawDiplomaticMarkers(now);
   else{
@@ -5296,7 +5433,7 @@ function drawWorldFrame(now,view){
  const focus=ghostPlot||(!mode&&selectedBuilding?{slot:selectedBuilding.building.slotId,region:selectedBuilding.region.id}:null);
  gl.uniform2f(loc.hoverPlot,focus?focus.slot+1:0,focus?focus.region+1:0);
  gl.uniform1f(loc.hoverValid,ghostPlot?(ghostPlot.valid?1:0):2);gl.uniform1f(loc.paintPlots,1);
- for(const r of state.regions){const mesh=regionMeshes.get(r.id),color=politicalColors[r.owner];gl.uniform1f(loc.tintAmount,color ? .30+chartWeight*.34 : 0);if(color)gl.uniform3f(loc.tint,...color);const hasWave=captureWaves.has(r.id);
+ for(const r of state.regions){const mesh=regionMeshes.get(r.id),visible=campaignFog.seesRegion(r.id),color=visible?politicalColors[r.owner]:null;gl.uniform1f(loc.tintAmount,color ? .30+chartWeight*.34 : 0);if(color)gl.uniform3f(loc.tint,...color);const hasWave=visible&&captureWaves.has(r.id);
   if(hasWave)applyCaptureWave(r,now);
   if(mesh&&terrainInView(mesh.bounds,view)){
    if(hasStencil)gl.stencilFunc(gl.ALWAYS,regionStencil.get(r.id));
@@ -5307,9 +5444,10 @@ function drawWorldFrame(now,view){
  if(hasStencil){gl.stencilMask(0);gl.stencilFunc(gl.EQUAL,0,255);drawBasemapLand(view);gl.uniform1f(loc.terrainDetail,0);gl.uniform1f(loc.water,1);drawBuffer(basemap.sea);gl.uniform1f(loc.water,0);gl.disable(gl.STENCIL_TEST);gl.stencilMask(255)}
  gl.uniform1f(loc.terrainDetail,0);gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.uniform1f(loc.water,2);
  drawBuffer(riverBankBuffer);drawBuffer(riverBuffer);
- gl.uniform1f(loc.water,0);gl.disable(gl.BLEND);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.activeTexture(gl.TEXTURE0+4);gl.bindTexture(gl.TEXTURE_2D,roadTexture);gl.uniform1i(loc.roadMap,4);gl.uniform1f(loc.roadDetail,1);gl.enable(gl.BLEND);gl.depthMask(false);drawBuffer(roadBuffer);for(const chunk of roadExtensions)drawBuffer(chunk);drawMeshBatch(trailBuffer);drawBuffer(trafficBuffer);gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(loc.roadDetail,0);gl.uniform1f(loc.modelDetail,1);drawBuffer(bridgeBuffer);gl.uniform1f(loc.modelDetail,0);drawBorders(now);if(preferences.trees)drawForest();gl.uniform1f(loc.modelDetail,1);drawMeshBatch(parcelDecorBuffer,view);drawSettlementHousing(view);drawMeshBatch(buildingsBuffer,view);drawFortifications();drawWorkshopActivity(now);actorShadowPoses.length=0;drawCarts();drawFleet();drawMarches();drawBattles(now);if(actorShadowPoses.length)drawForest(true);drawMapFeedbackGeometry();gl.uniform1f(loc.modelDetail,0);if(!councilMapOrder)drawBuffer(ghostBuffer);renderSlotMarkers();renderCargo();renderMarches();renderFleet();const ds=performance.now();updateBattlePanel();renderSieges();renderGateMarkers();renderOrderPing(now);const dd=performance.now()-ds,w5=state._phaseTimings?.worst;if(w5&&dd>(w5['f:dom']||0))w5['f:dom']=dd;w5&&(w5['f:dom:s']=(w5['f:dom:s']||0)+dd,w5['f:dom:n']=(w5['f:dom:n']||0)+1);for(const [el,data] of mapFeedback)positionMapFeedback(el,data);if(dirtyLabels){const ls=performance.now();renderLabels();const ld=performance.now()-ls,w4=state._phaseTimings?.worst;if(w4&&ld>(w4['f:labels']||0))w4['f:labels']=ld;w4&&(w4['f:labels:s']=(w4['f:labels:s']||0)+ld,w4['f:labels:n']=(w4['f:labels:n']||0)+1)}if(labelsJob&&labelStep(6))labelsJob=null;gl.present();const rd=performance.now()-rs,w3=state._phaseTimings?.worst;if(w3&&rd>(w3['f:render']||0))w3['f:render']=rd;w3&&(w3['f:render:s']=(w3['f:render:s']||0)+rd,w3['f:render:n']=(w3['f:render:n']||0)+1);}
+ gl.uniform1f(loc.water,0);gl.disable(gl.BLEND);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.activeTexture(gl.TEXTURE0+4);gl.bindTexture(gl.TEXTURE_2D,roadTexture);gl.uniform1i(loc.roadMap,4);gl.uniform1f(loc.roadDetail,1);gl.enable(gl.BLEND);gl.depthMask(false);drawBuffer(roadBuffer);for(const chunk of roadExtensions)drawBuffer(chunk);drawMeshBatch(trailBuffer);drawBuffer(trafficBuffer);gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(loc.roadDetail,0);gl.uniform1f(loc.modelDetail,1);drawBuffer(bridgeBuffer);gl.uniform1f(loc.modelDetail,0);drawBorders(now);if(preferences.trees)drawForest();gl.uniform1f(loc.modelDetail,1);drawMeshBatch(parcelDecorBuffer,view);drawSettlementHousing(view);drawMeshBatch(buildingsBuffer,view);drawFortifications();drawWorkshopActivity(now);actorShadowPoses.length=0;drawCarts();drawFleet();drawMarches();drawBattles(now);if(actorShadowPoses.length)drawForest(true);drawMapFeedbackGeometry();gl.uniform1f(loc.modelDetail,0);if(!councilMapOrder)drawBuffer(ghostBuffer);if(diplomaticAtlas.needsClip)gl.drawPaperEdge(paperMeshes,view);renderSlotMarkers();renderCargo();renderMarches();renderFleet();const ds=performance.now();updateBattlePanel();renderSieges();renderGateMarkers();renderOrderPing(now);const dd=performance.now()-ds,w5=state._phaseTimings?.worst;if(w5&&dd>(w5['f:dom']||0))w5['f:dom']=dd;w5&&(w5['f:dom:s']=(w5['f:dom:s']||0)+dd,w5['f:dom:n']=(w5['f:dom:n']||0)+1);for(const [el,data] of mapFeedback)positionMapFeedback(el,data);if(dirtyLabels){const ls=performance.now();renderLabels();const ld=performance.now()-ls,w4=state._phaseTimings?.worst;if(w4&&ld>(w4['f:labels']||0))w4['f:labels']=ld;w4&&(w4['f:labels:s']=(w4['f:labels:s']||0)+ld,w4['f:labels:n']=(w4['f:labels:n']||0)+1)}if(labelsJob&&labelStep(6))labelsJob=null;gl.present();const rd=performance.now()-rs,w3=state._phaseTimings?.worst;if(w3&&rd>(w3['f:render']||0))w3['f:render']=rd;w3&&(w3['f:render:s']=(w3['f:render:s']||0)+rd,w3['f:render:n']=(w3['f:render:n']||0)+1);}
 function flash(msg){const t=$('toast');t.textContent=msg;t.classList.add('visible');clearTimeout(flash.t);flash.t=setTimeout(()=>t.classList.remove('visible'),2600)}
 function setSelected(region,tab){
+ if(region&&region.owner!=='you'&&!campaignFog.seesRegion(region.id))region=null;
  if(state.selected!==region)hideActionExplanation();
  if(selectedBuilding&&selectedBuilding.region!==region)closeBuilding();
  const changed=state.selected!==region;
@@ -5383,7 +5521,7 @@ function campaignPetition(owner,region){
 function start(r,preset=null,match=null){
  $('app').classList.remove('campaign-setup');hideActionExplanation();
  state.started=true;r.owner='you';r.buildings.push({type:'city',x:r.slots[0].x,z:r.slots[0].z,slotId:0,scale:r.slots[0].scale,terrain:r.slots[0].terrain,capital:true,population:1000});
- initializeEconomy(state,r);state.commanderOrigins=new Map([['you',r.id]]);state.civilizationTitles=historicalPolityTitles(r,!!GAME_MAP);state.civilizationName=state.civilizationTitles[0];state.economy.granaries=new Map();state.network=makeTransport(state.regions);state.grainRoute=granaryRoute;state.attachRoute=(region,building)=>attachSupplyRoute(region,building);state.factions={};
+ initializeEconomy(state,r);state.commanderOrigins=new Map([['you',r.id]]);state.civilizationTitles=historicalPolityTitles(r,!!GAME_MAP);state.civilizationName=state.civilizationTitles[0];state.economy.granaries=new Map();state.network=makeTransport(state.regions);state.factions={};
  const origin=state.network.hubKeys.get(r.id),candidates=state.regions.filter(other=>other!==r);
  const connected=pathsToHub(state.network,origin);
  const preferred=new Set(candidates.filter(other=>GAME_MAP
@@ -5407,7 +5545,7 @@ function start(r,preset=null,match=null){
   FACTION_COLORS[id]??=rivalColor(i);
   other.owner=id;other.control=100;other.mood=20;
   const q=other.slots[0],w=other.slots[1],good=['wood','iron','cloth'][i%3];
-  other.buildings.push({type:'city',x:q.x,z:q.z,slotId:0,scale:q.scale,terrain:q.terrain,capital:true,population:1000});
+  other.buildings.push({type:'city',x:q.x,z:q.z,slotId:0,scale:q.scale,terrain:q.terrain,capital:true,population:modRule('start.population',1000)});
   if(w){
    const workshop={type:good,x:w.x,z:w.z,slotId:1,scale:w.scale,terrain:w.terrain,product:productivity(good,w.terrain)};
    workshop.route=attachBuilding(state.network,other,workshop,other.id);
@@ -5417,8 +5555,8 @@ function start(r,preset=null,match=null){
   const phase=count>3?(i*.618034)%1:0;
   state.commanderOrigins.set(id,other.id);
   const polity=historicalPolity(other,!!GAME_MAP),titles=historicalPolityTitles(other,!!GAME_MAP);
-  state.factions[id]={name:polity+(polityCounts.get(polity)>1?' · '+other.city:''),titles,regionId:other.id,gold:250,council:createRealmCouncil(other.id),stocks:{grain:31,wood:5,iron:8,cloth:8,equipment:0},
-   good,strategyPace:[.88,1,1.14][i%3],path,_pathHubs:[origin,hub],
+  state.factions[id]={name:polity+(polityCounts.get(polity)>1?' · '+other.city:''),titles,regionId:other.id,gold:modRule('start.rivalGold',250),council:createRealmCouncil(other.id),stocks:{grain:31,wood:5,iron:8,cloth:8,equipment:0},
+   good,strategyPace:[.88,1,1.14][i%3]*modRule('ai.pace',1),path,_pathHubs:[origin,hub],
    buildClock:phase*16,petitionClock:phase*34,recruitClock:phase*44,diplomacyClock:phase*38};
   if((GAME_MAP||preset)&&other.coast){
    const plots=other.slots.slice(2).sort((a,b)=>coastDistance(a.x,a.z)-coastDistance(b.x,b.z));
@@ -5433,18 +5571,38 @@ function start(r,preset=null,match=null){
    }
   }
  }
+ initializeCampaign(state,GAME_MAP?'mediterranean':'baltic');
+ state.achievementCampaignId=crypto.randomUUID?.()??null;
+ attachCampaignHooks();
+ if(preset?.type)applyCampaignStart(r,preset);
+ if(match?.malagaView!=null)applyMalagaStart(r,match.malagaView);
+ initializeCampaignRecap(state,{capitalId:r.id,rivalIds:startingRivals.map(region=>region.id),preset,malagaView:match?.malagaView});
+ for(const owner of ['you',...Object.keys(state.factions)])rebuildCountryTint(owner);$('resource-bar').hidden=false;renderNotifications();cam.x=r.slots[0].x;cam.z=r.slots[0].z;cam.scale=GAME_MAP?.01:.012;$('intro').hidden=true;updateCampaignFog();rebuildRoads();setSelected(r);flash('Столица основана: '+r.city+' · соперников '+startingRivals.length);
+}
+function shipmentReachesSeaFromRiver(ship){
+ const along=ship.seaStart??ship.path?.seaStart,end=ship.seaEnd??ship.path?.seaEnd;
+ if(!Number.isFinite(along)||!Number.isFinite(end)||end<=along||ship.path?.length<2)return false;
+ const berth=pointAtRouteDistance(ship.path,along);
+ if(!riverSailing(berth))return false;
+ for(let distance=along;distance<end;distance+=3){
+  if(openWater(pointAtRouteDistance(ship.path,distance)))return true;
+ }
+ return openWater(pointAtRouteDistance(ship.path,end));
+}
+function attachCampaignHooks(){
+ if(!scenarioMod&&!Object.keys(activeModSetup.rules).length)attachCampaignAchievements(state,GAME_MAP?.id||'baltic',shipmentReachesSeaFromRiver);
+ state.grainRoute=granaryRoute;
+ state.attachRoute=(region,building)=>attachSupplyRoute(region,building);
  if(GAME_MAP){
   state.seaPetitionPath=campaignPetition;
   state.navalArmyRoute=(owner,from,to)=>to&&campaignCrossing(owner,from,regionAt(state.regions,to.point.x,to.point.z),to);
  }
- initializeCampaign(state,GAME_MAP?'mediterranean':'baltic');
  state.onCampaignPact=onCampaignPact;
  state.rankBotExpansion=owner=>rankBotExpansion(state,owner);
  state.onCampaignEnd=onCampaignEnd;
  state.onCampaignCountdown=onCampaignCountdown;
- if(preset)applyCampaignStart(r,preset);
- state.onSeaDelivery=recordHarborDelivery;state.onSupplyDispatched=onSupplyDispatched;state.onRecruitmentFinished=onRecruitmentFinished;state.navalBerth=portWaterCell;state.navalPath=navalCourse;state.navalLine=waterSegment;state.planNavalDefense=planNavalDefense;state.onNavalEvent=onNavalEvent;state.dispatchBotSeaTrade=dispatchBotSeaTrade;state.armyTerritoryAt=p=>regionAt(state.regions,p.x,p.z);state.roadNodeLocation=roadNodeLocation;state.nearestRoadLocation=nearestRoadLocation;state.roadRouteBetween=roadRouteBetween;state.armyRoadRouteBetween=(g,from,to,owner)=>roadRouteBetween(g,from,to,armyEdgeFilter(state,owner));state.armyPath=(from,to,owner)=>{let a=state.network.hubKeys.get(from.id),b=state.network.hubKeys.get(to.id);return networkPath(state.network,a,b,armyEdgeFilter(state,owner))||networkPath(state.network,a,b)};state.onNotification=renderNotifications;state.onWarDeclared=onWarDeclared;state.onPeaceSigned=onPeaceSigned;state.onFoodWarning=onFoodWarning;state.onArmyChanged=onArmyChanged;state.onBattleChanged=onBattleChanged;state.onDuchyCaptured=onDuchyCaptured;state.onPlayerDefeated=onPlayerDefeated;state.onRebellion=onRebellion;state.planRevoltDefense=planRevoltDefense;state.onSiegeChanged=onSiegeChanged;state.onGateEvent=onGateEvent;state.onMarketsReady=onMarketsReady;state.onArmoriesReady=onArmoriesReady;state.councilPortSite=site=>!!portWaterCell(site);state.portSite=(region,site)=>!!portWaterCell(site);state.bridgeAt=point=>riverMap.bridgeAt(point);state.bridgeDefense=BRIDGE_DEFENSE;state.councilMarketOutlook=councilMarketOutlook;state.councilPortOutlook=councilPortOutlook;state.onCouncilProject=onCouncilProject;state.onCouncilUpgrade=onCouncilUpgrade;state.onCouncilRelief=onCouncilRelief;state.onShipmentRaided=onShipmentRaided;state.onTradeDispatched=onTradeDispatched;state.planMerchantReturn=ship=>refreshMerchantConvoy(ship,shipmentOwner(ship));state.retargetLandExport=retargetLandExport;state.planConvoyDestination=planConvoyDestination;state.onTradeReturned=()=>flash('Сделка отменена · караван возвращает груз');state.raidPath=routeToFactionCapital;state.dispatchTrade=dispatchTrade;state.developBot=developBot;const botCadenceCache=new Map();state.botCadence=id=>{let tick=Math.floor((state.economy?.seconds||0)/2),cached=botCadenceCache.get(id);if(!cached||cached.tick!==tick){cached={tick,value:strategyCadence(state,id)};botCadenceCache.set(id,cached)}return cached.value};const petitionPaths=new Map();state.petitionPath=(owner,region)=>{let best=null,bestLength=Infinity;for(const source of state.regions){if(source.owner!==owner||!(source.adj.includes(region.id)||region.adj.includes(source.id)))continue;let key=source.id+':'+region.id;if(!petitionPaths.has(key))petitionPaths.set(key,networkPath(state.network,state.network.hubKeys.get(source.id),state.network.hubKeys.get(region.id)));let path=petitionPaths.get(key);if(path&&routeLength(path)<bestLength){best=path;bestLength=routeLength(path);best.originRegionId=source.id}}return best};state.evacuateSettledDuchy=evacuateSettledDuchy;state.onPetitionResult=onPetitionResult;state.planBotPetition=planBotPetition;state.onGarrisonChanged=onGarrisonChanged;state.onRecruitmentInterrupted=(order,region)=>{if(order.owner==='you')addNotice('danger','Набор прерван',(region?.name||'Герцогство')+' потеряно; жители вернулись в города.',region?.id)};state.recruitBot=recruitBot;state.planBotWar=planBotWar;state.planBotDiplomacy=planBotDiplomacy;state.planBotCouncil=planBotCouncil;
- state.councilDiplomacyRoute=(owner,other)=>routeToHub(state.network,state.network.hubKeys.get(realmCapitalId(state,owner)),state.network.hubKeys.get(realmCapitalId(state,other)),supplyFilterFor(owner));if(match?.malagaView!=null)applyMalagaStart(r,match.malagaView);
+ state.onSeaDelivery=recordHarborDelivery;state.onSupplyDispatched=onSupplyDispatched;state.onRecruitmentFinished=onRecruitmentFinished;state.navalBerth=portWaterCell;state.navalPath=navalCourse;state.navalLine=waterSegment;state.planNavalDefense=planNavalDefense;state.onNavalEvent=onNavalEvent;state.dispatchBotSeaTrade=dispatchBotSeaTrade;state.armyTerritoryAt=p=>regionAt(state.regions,p.x,p.z);state.roadNodeLocation=roadNodeLocation;state.nearestRoadLocation=nearestRoadLocation;state.roadRouteBetween=roadRouteBetween;state.armyRoadRouteBetween=(g,from,to,owner)=>roadRouteBetween(g,from,to,armyEdgeFilter(state,owner));state.armyPath=(from,to,owner)=>{let a=state.network.hubKeys.get(from.id),b=state.network.hubKeys.get(to.id);return networkPath(state.network,a,b,armyEdgeFilter(state,owner))||networkPath(state.network,a,b)};state.onNotification=renderNotifications;state.onWarDeclared=onWarDeclared;state.onPeaceSigned=onPeaceSigned;state.onFoodWarning=onFoodWarning;state.onArmyChanged=onArmyChanged;state.onBattleChanged=onBattleChanged;state.onDuchyCaptured=onDuchyCaptured;state.onPlayerDefeated=onPlayerDefeated;state.onRebellion=onRebellion;state.planRevoltDefense=planRevoltDefense;state.onSiegeChanged=onSiegeChanged;state.onGateEvent=onGateEvent;state.onMarketsReady=onMarketsReady;state.onArmoriesReady=onArmoriesReady;state.councilPortSite=site=>!!portWaterCell(site);state.portSite=(region,site)=>!!portWaterCell(site);state.bridgeAt=point=>riverMap.bridgeAt(point);state.bridgeDefense=modRule('military.bridgeDefense',BRIDGE_DEFENSE);state.councilMarketOutlook=councilMarketOutlook;state.councilPortOutlook=councilPortOutlook;state.onCouncilProject=onCouncilProject;state.onCouncilUpgrade=onCouncilUpgrade;state.onCouncilRelief=onCouncilRelief;state.onShipmentRaided=onShipmentRaided;state.onTradeDispatched=onTradeDispatched;state.planMerchantReturn=ship=>refreshMerchantConvoy(ship,shipmentOwner(ship));state.retargetLandExport=retargetLandExport;state.planConvoyDestination=planConvoyDestination;state.onTradeReturned=()=>flash('Сделка отменена · караван возвращает груз');state.raidPath=routeToFactionCapital;state.dispatchTrade=dispatchTrade;state.developBot=developBot;const botCadenceCache=new Map();state.botCadence=id=>{let tick=Math.floor((state.economy?.seconds||0)/2),cached=botCadenceCache.get(id);if(!cached||cached.tick!==tick){cached={tick,value:strategyCadence(state,id)};botCadenceCache.set(id,cached)}return cached.value};const petitionPaths=new Map();state.petitionPath=(owner,region)=>{let best=null,bestLength=Infinity;for(const source of state.regions){if(source.owner!==owner||!(source.adj.includes(region.id)||region.adj.includes(source.id)))continue;let key=source.id+':'+region.id;if(!petitionPaths.has(key))petitionPaths.set(key,networkPath(state.network,state.network.hubKeys.get(source.id),state.network.hubKeys.get(region.id)));let path=petitionPaths.get(key);if(path&&routeLength(path)<bestLength){best=path;bestLength=routeLength(path);best.originRegionId=source.id}}return best};state.evacuateSettledDuchy=evacuateSettledDuchy;state.onPetitionResult=onPetitionResult;state.planBotPetition=planBotPetition;state.onGarrisonChanged=onGarrisonChanged;state.onRecruitmentInterrupted=(order,region)=>{if(order.owner==='you')addNotice('danger','Набор прерван',(region?.name||'Герцогство')+' потеряно; жители вернулись в города.',region?.id)};state.recruitBot=recruitBot;state.planBotWar=planBotWar;state.planBotDiplomacy=planBotDiplomacy;state.planBotCouncil=planBotCouncil;
+ state.councilDiplomacyRoute=(owner,other)=>routeToHub(state.network,state.network.hubKeys.get(realmCapitalId(state,owner)),state.network.hubKeys.get(realmCapitalId(state,other)),supplyFilterFor(owner));
  state.dispatchVassalTrade=(vassal,lands)=>dispatchTrade(vassal.owner,vassal,lands);
  state.onVassalGranted=region=>refreshCapitalRoutes(false,new Set([region.owner]));
  state.onFeudCaptured=region=>{
@@ -5453,8 +5611,6 @@ function start(r,preset=null,match=null){
   refreshSupplyShipments(new Set([region.owner]));
   dirtyLabels=true;
  };
- initializeCampaignRecap(state,{capitalId:r.id,rivalIds:startingRivals.map(region=>region.id),preset,malagaView:match?.malagaView});
- for(const owner of ['you',...Object.keys(state.factions)])rebuildCountryTint(owner);$('resource-bar').hidden=false;renderNotifications();cam.x=r.slots[0].x;cam.z=r.slots[0].z;cam.scale=GAME_MAP?.01:.012;$('intro').hidden=true;buildingsBuffer=geometryForBuildings();rebuildRoads();setSelected(r);flash('Столица основана: '+r.city+' · соперников '+startingRivals.length);
 }
 function addNotice(kind,title,body,regionId=null,point=null){pushNotification(state,{kind,title,body,regionId,point})}
 const warAlerts=[];
@@ -5472,16 +5628,18 @@ function showWarAlert(){
  hideActionExplanation();
  cameraKeys.clear();
  $('war-alert-title').textContent=alert.defensive?'Вы вступили в войну':'Вам объявили войну';
+ const name=intelCountryName(alert.owner);
  $('war-alert-body').textContent=alert.defensive?
-  'Ваша держава пришла на помощь союзнику в войне с державой «'+countryName(alert.owner)+'».':
-  'Держава «'+countryName(alert.owner)+'» объявила вам войну. Её границы мигают красным, а торговля с ней приостановлена.';
+  'Ваша держава пришла на помощь союзнику в войне с державой «'+name+'».':
+  name+' объявляет вам войну · торговля приостановлена';
+ $('war-alert-focus').hidden=!visibleCapital(alert.owner);
  $('war-alert-focus').textContent='Показать державу';
  $('war-alert-dismiss').focus?.();
 }
 function dismissWarAlert(focusMap=false){
  const alert=warAlerts.shift();
  if(focusMap&&alert){
-  const region=state.regions.find(r=>r.id===realmCapitalId(state,alert.owner));
+  const region=visibleCapital(alert.owner);
   if(region){
    warAlertReturnFocus=null;
    cam.x=region.slots[0].x;cam.z=region.slots[0].z;dirtyLabels=true;
@@ -5503,11 +5661,11 @@ function onWarDeclared(event){
  refreshCapitalRoutes(true,affected);refreshSupplyShipments(affected);
  if(event.attacker!=='you'&&event.defender!=='you'){
   if(state.regions.some(r=>r.owner==='you'&&r.adj.some(id=>affected.has(state.regions.find(region=>region.id===id)?.owner))))
-   addNotice('info','Война соседних держав',countryName(event.attacker)+' объявляет войну державе «'+countryName(event.defender)+'».');
+   addNotice('info','Война соседних держав',intelCountryName(event.attacker)+' объявляет войну державе «'+intelCountryName(event.defender)+'».');
   return;
  }
- const incoming=event.defender==='you',other=incoming?event.attacker:event.defender,name=countryName(other);
- const regionId=realmCapitalId(state,other);
+ const incoming=event.defender==='you',other=incoming?event.attacker:event.defender,name=intelCountryName(other);
+ const regionId=visibleCapital(other)?.id;
  if(event.defensive)
   addNotice('war','Союз вступил в войну',incoming?'Ваша держава пришла на помощь союзнику.':name+' поддерживает союзника.',regionId);
  else if(!incoming)addNotice('war','Вы объявили войну',name+' · торговля приостановлена, грузы меняют маршрут',regionId);
@@ -5569,9 +5727,9 @@ function openNotice(note){
   $('notifications-panel').hidden=true;$('notifications-toggle').setAttribute('aria-expanded','false');
   renderNotifications();openCouncilMonthReport(note.report);return;
  }
- let r=state.regions.find(x=>x.id===note.regionId),point=note.point||r?.slots?.[0];if(point){cam.x=point.x;cam.z=point.z;dirtyLabels=true}if(r)setSelected(r,note.title==='Предложение о мире'?'relations':undefined);$('notifications-panel').hidden=true;$('notifications-toggle').setAttribute('aria-expanded','false');renderNotifications()}
-function showNoticeTooltip(note){let tip=$('notice-tooltip');tip.textContent='';let title=document.createElement('strong'),body=document.createElement('span'),when=document.createElement('small'),hint=document.createElement('em'),d=gameDate(note.time);title.textContent=note.title;body.textContent=note.body;when.textContent=globalThis.gameI18n?.date(d)??(d.day+' '+MONTHS_RU[d.month]+' '+d.year);hint.textContent='ЛКМ — открыть · ПКМ — закрыть';tip.appendChild(title);tip.appendChild(body);tip.appendChild(when);tip.appendChild(hint);tip.hidden=false}
-function renderNotifications(){let list=$('notifications-list'),notes=state.notifications||[],pending=notes.filter(n=>!n.read&&(['war','danger','diplomacy','council'].includes(n.kind))),unread=notes.filter(n=>!n.read).length,alerts=pending.length,icons=$('notice-icons'),strip=$('notice-strip');list.textContent='';icons.textContent='';$('notice-tooltip').hidden=true;strip.hidden=alerts===0;$('notifications-count').textContent=String(unread);$('notifications-count').hidden=unread===0;$('notifications-empty').hidden=notes.length>0;for(const note of pending.slice(0,5)){let button=document.createElement('button'),symbol=document.createElement('span');button.type='button';button.className='notice-icon notice-'+note.kind;button.setAttribute('aria-label',note.title+': '+note.body);button.setAttribute('aria-describedby','notice-tooltip');symbol.textContent=NOTICE_ICONS[note.kind]||NOTICE_ICONS.info;symbol.setAttribute('aria-hidden','true');button.appendChild(symbol);button.onmouseenter=()=>showNoticeTooltip(note);button.onmouseleave=()=>$('notice-tooltip').hidden=true;button.onfocus=()=>showNoticeTooltip(note);button.onblur=()=>$('notice-tooltip').hidden=true;button.onclick=()=>openNotice(note);button.oncontextmenu=e=>{e.preventDefault();markNotification(state,note.id);renderNotifications()};icons.appendChild(button)}if(alerts>5){let more=document.createElement('button');more.type='button';more.className='notice-more';more.textContent='+'+(alerts-5);more.setAttribute('aria-label','Ещё уведомления: '+(alerts-5));more.onclick=()=>{$('notifications-panel').hidden=false;$('notifications-toggle').setAttribute('aria-expanded','true')};icons.appendChild(more)}for(const note of notes){let button=document.createElement('button');button.type='button';button.className='notification-card notification-'+note.kind+(note.read?' read':' unread');let title=document.createElement('strong');title.textContent=note.title;let body=document.createElement('span');body.textContent=note.body;let when=document.createElement('small'),d=gameDate(note.time);when.textContent=globalThis.gameI18n?.date(d)??(d.day+' '+MONTHS_RU[d.month]+' '+d.year);button.appendChild(title);button.appendChild(body);button.appendChild(when);button.onclick=()=>openNotice(note);list.appendChild(button)}}
+ let r=state.regions.find(x=>x.id===note.regionId&&campaignFog.seesRegion(x.id)),point=note.point&&campaignFog.seesPoint(note.point.x,note.point.z)?note.point:r?.slots?.[0];if(point){cam.x=point.x;cam.z=point.z;dirtyLabels=true}if(r)setSelected(r,note.title==='Предложение о мире'?'relations':undefined);$('notifications-panel').hidden=true;$('notifications-toggle').setAttribute('aria-expanded','false');renderNotifications()}
+function showNoticeTooltip(note){let tip=$('notice-tooltip');tip.textContent='';let title=document.createElement('strong'),body=document.createElement('span'),when=document.createElement('small'),hint=document.createElement('em');title.textContent=note.title;body.textContent=note.body;when.textContent=recapDate(note.time);hint.textContent='ЛКМ — открыть · ПКМ — закрыть';tip.appendChild(title);tip.appendChild(body);tip.appendChild(when);tip.appendChild(hint);tip.hidden=false}
+function renderNotifications(){let list=$('notifications-list'),notes=state.notifications||[],pending=notes.filter(n=>!n.read&&(['war','danger','diplomacy','council'].includes(n.kind))),unread=notes.filter(n=>!n.read).length,alerts=pending.length,icons=$('notice-icons'),strip=$('notice-strip');list.textContent='';icons.textContent='';$('notice-tooltip').hidden=true;strip.hidden=alerts===0;$('notifications-count').textContent=String(unread);$('notifications-count').hidden=unread===0;$('notifications-empty').hidden=notes.length>0;for(const note of pending.slice(0,5)){let button=document.createElement('button'),symbol=document.createElement('span');button.type='button';button.className='notice-icon notice-'+note.kind;button.setAttribute('aria-label',note.title+': '+note.body);button.setAttribute('aria-describedby','notice-tooltip');symbol.textContent=NOTICE_ICONS[note.kind]||NOTICE_ICONS.info;symbol.setAttribute('aria-hidden','true');button.appendChild(symbol);button.onmouseenter=()=>showNoticeTooltip(note);button.onmouseleave=()=>$('notice-tooltip').hidden=true;button.onfocus=()=>showNoticeTooltip(note);button.onblur=()=>$('notice-tooltip').hidden=true;button.onclick=()=>openNotice(note);button.oncontextmenu=e=>{e.preventDefault();markNotification(state,note.id);renderNotifications()};icons.appendChild(button)}if(alerts>5){let more=document.createElement('button');more.type='button';more.className='notice-more';more.textContent='+'+(alerts-5);more.setAttribute('aria-label','Ещё уведомления: '+(alerts-5));more.onclick=()=>{$('notifications-panel').hidden=false;$('notifications-toggle').setAttribute('aria-expanded','true')};icons.appendChild(more)}for(const note of notes){let button=document.createElement('button');button.type='button';button.className='notification-card notification-'+note.kind+(note.read?' read':' unread');let title=document.createElement('strong');title.textContent=note.title;let body=document.createElement('span');body.textContent=note.body;let when=document.createElement('small');when.textContent=recapDate(note.time);button.appendChild(title);button.appendChild(body);button.appendChild(when);button.onclick=()=>openNotice(note);list.appendChild(button)}}
 $('notifications-toggle').onclick=()=>{let panel=$('notifications-panel');panel.hidden=!panel.hidden;$('notifications-toggle').setAttribute('aria-expanded',String(!panel.hidden));if(!panel.hidden){showCouncil(false);$('realm-overview').hidden=true;$('realm-overview-toggle').setAttribute('aria-expanded','false');renderNotifications()}};
 $('notifications-read').onclick=()=>{for(const note of state.notifications||[])note.read=true;renderNotifications()};
 function evacuateSettledDuchy(region,onlyOwner=null){
@@ -6174,11 +6332,13 @@ function addGateGeometry(out,gate){
  }
 }
 function drawFortifications(){
- const revision=state.fortificationRevision||0;
+ const revision=(state.fortificationRevision||0)+':'+campaignFog.landRevision;
  if(fortificationDrawState!==state||fortificationDrawRevision!==revision){
   if(fortificationBuffer)gl.deleteBuffer(fortificationBuffer.buffer);
   const vertices=[];
-  for(const gate of state.fortificationGates?.values()||[])addGateGeometry(vertices,gate);
+  for(const gate of state.fortificationGates?.values()||[]){
+   if(campaignFog.seesRegion(gate.fort.region.id))addGateGeometry(vertices,gate);
+  }
   fortificationBuffer=vertices.length?makeBuffer(vertices):null;
   fortificationDrawState=state;fortificationDrawRevision=revision;
   dirtyLabels=true;
@@ -6188,6 +6348,7 @@ function drawFortifications(){
 function renderGateMarkers(){
  const layer=$('battle-layer'),live=new Set();
  for(const gate of state.fortificationGates?.values()||[]){
+  if(!campaignFog.seesRegion(gate.fort.region.id))continue;
   const status=gateStatus(gate);
   if(status!=='siege'&&status!=='breach'&&state.selected!==gate.fort.region)continue;
   const {x,z}=gate.point,height=roadGround(x,z)+3.2;
@@ -6215,7 +6376,9 @@ function renderSieges(){
  for(const [id,conflict] of [...(sieges||[]),...(feuds||[])]){
   if(live.has(id))continue;
   const r=state.regions.find(region=>region.id===id);
-  if(!r)continue;
+  if(!r||!campaignFog.seesRegion(r.id))continue;
+  const {x,z}=r.slots[0],height=surfaceHeight(x,z)+12;
+  if(!inMapViewport(x,z,height))continue;
   live.add(id);
   let el=siegePanels.get(id);
   if(!el){
@@ -6234,7 +6397,7 @@ function renderSieges(){
   bar.hidden=!!house&&conflict.status!=='siege';
   bar.firstChild.style.width=percent+'%';
   bar.firstChild.style.background=paletteCss(house?.color||FACTION_COLORS[conflict.attacker]||FACTION_COLORS.you);
-  const point=project(r.slots[0].x,r.slots[0].z,surfaceHeight(r.slots[0].x,r.slots[0].z)+12);
+  const point=project(x,z,height);
   el.style.left=point.x+'px';el.style.top=point.y+'px';
   el.hidden=point.x<0||point.y<0||point.x>canvas.clientWidth||point.y>canvas.clientHeight;
  }
@@ -6279,7 +6442,7 @@ function respondCampaignPressure(id){
   !campaignEmbargoStatus(state,id,rival).cooldown&&now>=(c.counterEmbargoes.get(rival)??0)?rival:null;
  if(contender&&setCampaignEmbargo(state,id,contender)?.active){
   c.counterEmbargoes.set(contender,now+EMBARGO_COOLDOWN);
-  if(contender==='you')addNotice('economy','Соперник ввёл эмбарго',countryName(id)+' закрыл взаимную торговлю на '+campaignTime(EMBARGO_DURATION)+'.',f.regionId);
+  if(contender==='you')addNotice('economy','Соперник ввёл эмбарго',intelCountryName(id)+' закрыла взаимную торговлю на '+campaignTime(EMBARGO_DURATION)+'.',f.regionId);
   updateCampaign(state,0);
  }
  const threat=c.pressure?.owner===rival?c.pressure:null;
@@ -6294,7 +6457,7 @@ function respondCampaignPressure(id){
    f.commerceTarget=threat.owner;
    if(!f.warnedCompetition&&threat.owner==='you'){
     f.warnedCompetition=true;
-    addNotice('economy','Соперники оспаривают рынки',countryName(id)+' ищет покупателей на ваших маршрутах.',f.regionId);
+    addNotice('economy','Соперники оспаривают рынки',intelCountryName(id)+' ищет покупателей на ваших маршрутах.',f.regionId);
    }
   }
  }
@@ -6431,7 +6594,7 @@ function planBotCouncil(owner){
   const corridor=state.regions.find(r=>r.owner!=='neutral'&&r.owner!==owner&&!enemies.has(r.owner)&&
    !hasArmyAccess(state,owner,r.owner)&&adjacentToFaction(state,r,owner)&&[...enemies].some(enemy=>adjacentToFaction(state,r,enemy)));
   if(corridor&&grantTransit(state,corridor.owner,owner).ok&&corridor.owner==='you')
-   addNotice('diplomacy','Оплачен проход войск',countryName(owner)+' · '+TRANSIT_COST+' зл.',corridor.id);
+   addNotice('diplomacy','Оплачен проход войск',intelCountryName(owner)+' · '+TRANSIT_COST+' зл.',corridor.id);
  }
 }
 function planRegionalBotPact(id,rival,frontiers){
@@ -7135,8 +7298,8 @@ function selectMode(type){
  showPlacementPrompt();
 }
 function hoverPlacement(x,y){
+ if(diplomaticAtlas.needsClip&&!diplomaticAtlas.contains(x,y)){updateGhost(null);return}
  const hit=placementGroundAtScreen(x,y);
- hoverRegion=hit?.region??null;
  updateGhost(hit);
  if(!hit)showPlacementPrompt();
 }
@@ -7144,7 +7307,7 @@ let ghostPlot=null;
 function clearGhost(){ghostPlot=null;if(ghostBuffer)gl.deleteBuffer(ghostBuffer.buffer);ghostBuffer=null}
 function updateGhost(p){hover=p;clearGhost();if(!mode||!p){$('placement').hidden=true;return}let region=p.region??regionAt(state.regions,p.x,p.z),parcel=slotAt(region,p.x,p.z),target=parcel||p;const c=buildCheck(state,mode,target.x,target.z);$('placement').hidden=false;if(c.ok){const label=c.product?`${LAND_NAMES[c.terrain]} · <strong>до ${c.product.rate} ед./мин</strong> · ${buildingJobs({type:mode})} рабочих мест (${Math.round((c.product.multiplier-1)*100)>=0?'+':''}${Math.round((c.product.multiplier-1)*100)}%)`:'1 графство под застройку';$('placement').innerHTML=`<strong>${TYPES[mode].name}</strong> · ${label} · ${c.cost} зл.`}else $('placement').innerHTML=`<strong>${TYPES[mode].name}</strong> · <span class="bad">${c.reason}</span>`;{let v=[],land=regionAt(state.regions,target.x,target.z);if(parcel&&land)ghostPlot={region:land.id,slot:parcel.id,valid:c.ok};if(parcel&&land.buildings.some(b=>b.slotId===parcel.id))return;addBuilding(v,{type:mode,x:target.x,z:target.z,scale:parcel?.scale,farmForm:farmFormFor(land,parcel?.id),groundY:land?surfaceHeight(target.x,target.z):0},c.ok?[.72,.83,.45]:[.85,.38,.32]);ghostBuffer=makeBuffer(v)}}
 const battlePanels=new Map();
-function updateBattlePanel(){const battles=state.battlePairs||[],layer=$('battle-layer'),live=new Set(battles);for(const [battle,el] of battlePanels)if(!live.has(battle)){el.remove();battlePanels.delete(battle)}for(const battle of battles){let el=battlePanels.get(battle);if(!el){el=document.createElement('section');el.className='battle-panel';el.setAttribute('aria-label','Ход сражения');layer.appendChild(el);battlePanels.set(battle,el)}let a=battle.totalA||0,b=battle.totalB||0,total=a+b,ratio=total?Math.max(3,Math.min(97,a/total*100)):50,nearest=state.regions.reduce((best,r)=>!best||distance(r.slots[0],battle.point)<distance(best.slots[0],battle.point)?r:best,null),color=owner=>'rgb('+(FACTION_COLORS[owner]||[.7,.7,.7]).map(v=>Math.round(v*255)).join(',')+')',label=battle.bridgeA||battle.bridgeB?'Бой у моста · '+(battle.bridgeA||battle.bridgeB):'Битва у '+(nearest?.city||'границы'),content=`<div class="battle-meter"><i style="width:${ratio}%;background-color:${color(battle.ownerA)}"></i><i style="width:${100-ratio}%;background-color:${color(battle.ownerB)}"></i></div><div class="battle-summary"><div class="battle-side"><b>⚔ ${Math.ceil(a).toLocaleString(interfaceLocale)}</b><small>Потери ${Math.floor(battle.lossA||0).toLocaleString(interfaceLocale)}</small></div><div class="battle-center"><b>${label}</b><small>${battle.sideA?.length||0} отр. · ${battle.sideB?.length||0} отр.</small></div><div class="battle-side right"><b>${Math.ceil(b).toLocaleString(interfaceLocale)} ⚔</b><small>Потери ${Math.floor(battle.lossB||0).toLocaleString(interfaceLocale)}</small></div></div>`;if(el.dataset.content!==content){el.dataset.content=content;el.innerHTML=content}let point=project(battle.point.x,battle.point.z,roadGround(battle.point.x,battle.point.z)+8);el.style.left=point.x+'px';el.style.top=point.y+'px';el.hidden=point.x<0||point.y<0||point.x>canvas.clientWidth||point.y>canvas.clientHeight}}
+function updateBattlePanel(){const battles=(state.battlePairs||[]).filter(battle=>visibleBattle(battle)&&inMapViewport(battle.point.x,battle.point.z,8,35)),layer=$('battle-layer'),live=new Set(battles);for(const [battle,el] of battlePanels)if(!live.has(battle)){el.remove();battlePanels.delete(battle)}for(const battle of battles){let el=battlePanels.get(battle);if(!el){el=document.createElement('section');el.className='battle-panel';el.setAttribute('aria-label','Ход сражения');layer.appendChild(el);battlePanels.set(battle,el)}let a=battle.totalA||0,b=battle.totalB||0,total=a+b,ratio=total?Math.max(3,Math.min(97,a/total*100)):50,nearest=state.regions.reduce((best,r)=>!best||distance(r.slots[0],battle.point)<distance(best.slots[0],battle.point)?r:best,null),color=owner=>'rgb('+(FACTION_COLORS[owner]||[.7,.7,.7]).map(v=>Math.round(v*255)).join(',')+')',label=battle.bridgeA||battle.bridgeB?'Бой у моста · '+(battle.bridgeA||battle.bridgeB):'Битва у '+(nearest?.city||'границы'),content=`<div class="battle-meter"><i style="width:${ratio}%;background-color:${color(battle.ownerA)}"></i><i style="width:${100-ratio}%;background-color:${color(battle.ownerB)}"></i></div><div class="battle-summary"><div class="battle-side"><b>⚔ ${Math.ceil(a).toLocaleString(interfaceLocale)}</b><small>Потери ${Math.floor(battle.lossA||0).toLocaleString(interfaceLocale)}</small></div><div class="battle-center"><b>${label}</b><small>${battle.sideA?.length||0} отр. · ${battle.sideB?.length||0} отр.</small></div><div class="battle-side right"><b>${Math.ceil(b).toLocaleString(interfaceLocale)} ⚔</b><small>Потери ${Math.floor(battle.lossB||0).toLocaleString(interfaceLocale)}</small></div></div>`;if(el.dataset.content!==content){el.dataset.content=content;el.innerHTML=content}let point=project(battle.point.x,battle.point.z,roadGround(battle.point.x,battle.point.z)+8);el.style.left=point.x+'px';el.style.top=point.y+'px';el.hidden=point.x<0||point.y<0||point.x>canvas.clientWidth||point.y>canvas.clientHeight}}
 function updateToolAffordability(){
  document.querySelectorAll('.tool').forEach(button=>{
   const type=button.dataset.type,cost=developmentPrice(state,TYPES[type]?.cost||0);
@@ -7226,7 +7389,7 @@ function councilMapTargets(direction,action){
  const targets=new Set(),allowedFactions=new Map();
  const role=COUNCIL_DIRECTIONS[direction];
  for(const region of state.regions){
-  if(!duchySeat(region)||region.owner==='neutral'||(role.foreign?region.owner==='you':region.owner!=='you'))continue;
+  if(!campaignFog.seesRegion(region.id)||!duchySeat(region)||region.owner==='neutral'||(role.foreign?region.owner==='you':region.owner!=='you'))continue;
   if(!allowedFactions.has(region.owner))
    allowedFactions.set(region.owner,councilTargetAllowed(state,direction,region,action));
   if(allowedFactions.get(region.owner))targets.add(region.id);
@@ -7565,6 +7728,7 @@ function duchyDefaultTab(region){
 }
 function duchyAvailableTabs(region){
  if(!region)return [];
+ if(!campaignFog.seesRegion(region.id))return ['relations'];
  const owned=state.started&&region.owner==='you',fort=state.fortifications?.has(region.id);
  return ['overview',...(owned?['economy']:[]),'counties',...(owned||fort?['army']:[]),
   ...(state.started&&!owned?['relations']:[])];
@@ -7642,7 +7806,8 @@ function updateDuchyCardHeader(region){
   shield.style.setProperty('--faction-crest',FACTION_COLORS[region.owner]?factionCss(region.owner):'#607b77');
   shield.innerHTML=historicalShield(region,40);
  }
- const tags=[region.city,own&&region.id===state.capitalId?'столица державы':null,region.coast?'побережье':null];
+ const tags=[region.city,own&&region.id===state.capitalId?'столица державы':null,region.coast?'побережье':null,
+  campaignFog.seesRegion(region.id)?null:'Туман войны'];
  const caption=capitalStars(region)+tags.filter(Boolean).join(' · '),desc=$('desc');
  if(desc.dataset.caption!==caption){desc.dataset.caption=caption;desc.innerHTML=caption;}
 }
@@ -7883,7 +8048,7 @@ function updateSettlementDock(){
  control.dataset.level=stability<=50?'critical':stability<70?'warning':'normal';
  $('seat-summary-population').textContent=Math.floor(duchyPopulation(region)).toLocaleString(interfaceLocale);
 }
-function updateUI(){slotMarkerRevision++;if(state.started&&!state.defeated)syncMapStats();const income=treasuryIncomeReport(),domain=realmAdministration(state,'you');renderCampaignPanel();updateMuster();updateSettlementDock();updateRealmOverview(domain);updateCouncil(income);if(selectedBuilding)updateBuildingDetails();let slotState=mode?mode+':'+developmentPrice(state,TYPES[mode].cost)+':'+(state.gold>=developmentPrice(state,TYPES[mode].cost)):'';if(slotState!==lastSlotAffordability){lastSlotAffordability=slotState;dirtyLabels=true;if(mode&&hover)updateGhost(hover)}updateBattlePanel();$('traffic-legend').hidden=!state.started||!state.economy?.roadTraffic?.size;updateToolAffordability();let d=gameDate(state.economy?.seconds||0);$('game-date').textContent=globalThis.gameI18n?.date(d)??(d.day+' '+MONTHS_RU[d.month]+' '+d.year+' г.');updateTreasury(income);
+function updateUI(){slotMarkerRevision++;if(state.started&&!state.defeated)syncMapStats();const income=treasuryIncomeReport(),domain=realmAdministration(state,'you');renderCampaignPanel();updateMuster();updateSettlementDock();updateRealmOverview(domain);updateCouncil(income);if(selectedBuilding)updateBuildingDetails();let slotState=mode?mode+':'+developmentPrice(state,TYPES[mode].cost)+':'+(state.gold>=developmentPrice(state,TYPES[mode].cost)):'';if(slotState!==lastSlotAffordability){lastSlotAffordability=slotState;dirtyLabels=true;if(mode&&hover)updateGhost(hover)}updateBattlePanel();$('traffic-legend').hidden=!state.started||!state.economy?.roadTraffic?.size;updateToolAffordability();$('game-date').textContent=recapDate(state.economy?.seconds||0);updateTreasury(income);
  $('realm-label').textContent='ДОМЕН';
  const domainCount=$('lands'),domainButton=$('domain-shortcut');
  domainCount.textContent=state.started?domain.direct+' / '+domain.capacity:'0';
@@ -8550,7 +8715,7 @@ function campaignCargoVisible(ship){
 function renderCampaignStarts(){
  const container=$('campaign-starts');
  container.textContent='';
- for(const preset of CAMPAIGN_STARTS[GAME_MAP?'mediterranean':'baltic']){
+ for(const preset of recommendedStarts()){
   const region=state.regions.find(r=>r.key===preset.key);
   if(!region)continue;
   const btn=document.createElement('button');
@@ -8570,7 +8735,10 @@ function renderCampaignStarts(){
   select.appendChild(option);
  }
 }
-function campaignStartPreset(region){return CAMPAIGN_STARTS[GAME_MAP?'mediterranean':'baltic'].find(preset=>preset.key===region.key)}
+function recommendedStarts(){
+ return scenarioMod?.starts.length?scenarioMod.starts.map(start=>({...start,key:start.region})):CAMPAIGN_STARTS[GAME_MAP?'mediterranean':'baltic'];
+}
+function campaignStartPreset(region){return recommendedStarts().find(preset=>preset.key===region.key)}
 function chooseCampaignStart(region,center=false){
  if(state.started||!region)return;
  if(!globalThis.gameShell){start(region,campaignStartPreset(region));return}
@@ -8635,14 +8803,15 @@ function renderVictoryRings(campaign){
  if(victoryRings.hidden)return;
  const text=globalThis.gameI18n?.text??(value=>value);
  for(const button of victoryButtons){
-  const path=button.dataset.victoryPath,entry=campaign.pathLeaders?.[path];
-  const score=Math.max(0,Math.min(1,entry?.score??0));
-  const owners=score>0?entry.owners:[];
+  const path=button.dataset.victoryPath;
+  const scores=[...campaign.progress].filter(([owner])=>campaignFog.knowsOwner(owner));
+  const score=Math.max(0,...scores.map(([,progress])=>progress[path].score));
+  const owners=score>0?scores.filter(([,progress])=>progress[path].score===score).map(([owner])=>owner):[];
   const owner=owners.length===1?owners[0]:null;
   const name=text(CAMPAIGN_VICTORY_NAMES[path]);
   const detail=owners.length?owners.map(id=>text(countryName(id))).join(', '):text('Пока нет лидера');
   const threat=campaign.threats?.[path];
-  const title=name+' · '+detail+' · '+Math.floor(score*100)+'%'+(threat&&!threat.blockedFor?' · '+countryName(threat.owner)+' победит через '+Math.ceil(threat.remaining)+' сек.':'');
+  const title=name+' · '+detail+' · '+Math.floor(score*100)+'%'+(threat&&!threat.blockedFor?' · '+intelCountryName(threat.owner)+' победит через '+Math.ceil(threat.remaining)+' сек.':'');
   const edge=FACTION_COLORS[owner]?factionCss(owner):'';
   const fill=(score*100).toFixed(2)+'%';
   if(button.title!==title){
@@ -8653,24 +8822,24 @@ function renderVictoryRings(campaign){
   if(button.style.getPropertyValue('--victory-color')!==edge)button.style.setProperty('--victory-color',edge);
  }
 }
-let realmPowerState=null,realmPowerSecond=-1,realmPowerScores=new Map(),playerTradeReach=0;
+let realmPowerState=null,realmPowerSecond=-1,realmPowerIntel=-1,realmPowerScores=new Map(),playerTradeReach=0;
 function renderRealmPower(){
  const board=$('realm-power-board'),list=$('realm-power-list'),hud=$('power');
  board.hidden=!state.started||state.defeated;
  if(board.hidden){hud.textContent='—';hud.removeAttribute('title');return}
  const second=Math.floor(state.economy?.seconds||0);
- if(realmPowerState!==state.campaign||realmPowerSecond!==second){
-  realmPowerState=state.campaign;realmPowerSecond=second;
+ if(realmPowerState!==state.campaign||realmPowerSecond!==second||realmPowerIntel!==campaignFog.intelRevision){
+  realmPowerState=state.campaign;realmPowerSecond=second;realmPowerIntel=campaignFog.intelRevision;
   playerTradeReach=tradeRange(state);
   const owners=new Set(state.regions.filter(r=>r.owner!=='neutral').map(r=>r.owner));
-  realmPowerScores=new Map([...owners].filter(owner=>!state.factions?.[owner]?.defeated).map(owner=>[owner,factionPower(state,owner)]));
+  realmPowerScores=new Map([...owners].filter(owner=>campaignFog.knowsOwner(owner)&&!state.factions?.[owner]?.defeated).map(owner=>[owner,factionPower(state,owner)]));
  }
  const describe=power=>'Земли '+Math.round(power.territory)+' · Экономика '+Math.round(power.economy)+' · Войска и флот '+Math.round(power.military)+' · Союзы '+Math.round(power.diplomacy);
  const player=realmPowerScores.get('you');
  hud.textContent=player?Math.round(player.total):'—';
  if(player)hud.title=describe(player)+' · Дальность сухопутной торговли '+playerTradeReach+' ед.';
  const rows=[...realmPowerScores].sort((a,b)=>b[1].total-a[1].total||a[0].localeCompare(b[0]));
- const signature=JSON.stringify(rows.map(([owner,power])=>[owner,countryName(owner),Math.round(power.total),describe(power)]));
+ const signature=JSON.stringify(rows.map(([owner,power])=>[owner,countryName(owner),Math.round(power.total),describe(power),!!visibleCapital(owner)]));
  if(list.dataset.content===signature)return;
  list.dataset.content=signature;
  const focused=document.activeElement?.dataset?.powerOwner;
@@ -8686,6 +8855,7 @@ function renderRealmPower(){
    row.appendChild(button);
   }
   const button=row.firstElementChild,[dot,name,score]=button.children;
+  button.disabled=!visibleCapital(owner);
   dot.style.backgroundColor=FACTION_COLORS[owner]?factionCss(owner):'#a6a491';
   name.textContent=countryName(owner)+(owner==='you'?' · вы':'');
   score.textContent=Math.round(power.total);
@@ -8697,14 +8867,14 @@ function renderRealmPower(){
  if(focused&&document.activeElement===document.body)[...list.querySelectorAll('button')].find(button=>button.dataset.powerOwner===focused)?.focus();
 }
 function focusCampaignCapital(owner){
- const r=state.regions.find(region=>region.id===realmCapitalId(state,owner)&&region.owner===owner);
+ const r=visibleCapital(owner);
  if(!r?.slots[0])return;
  cam.x=r.slots[0].x;cam.z=r.slots[0].z;dirtyLabels=true;setSelected(r);
 }
 const escapeCampaignText=value=>String(value).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const campaignTime=seconds=>Math.ceil(seconds)+' сек.';
 function onCampaignCountdown(threat){
- addNotice('danger',CAMPAIGN_VICTORY_NAMES[threat.path]+' соперника',countryName(threat.owner)+' · до победы '+campaignTime(threat.remaining),realmCapitalId(state,threat.owner));
+ addNotice('danger',CAMPAIGN_VICTORY_NAMES[threat.path]+' соперника',intelCountryName(threat.owner)+' · до победы '+campaignTime(threat.remaining),visibleCapital(threat.owner)?.id);
 }
 function renderCampaignThreats(campaign){
  const panel=$('campaign-threats');
@@ -8712,7 +8882,7 @@ function renderCampaignThreats(campaign){
  panel.hidden=!threats.length;
  const content=threats.map(threat=>{
   const status=threat.blockedFor?'Пауза · сброс через '+campaignTime(threat.blockedFor):'До победы '+campaignTime(threat.remaining);
-  return '<button type="button" class="'+threat.path+'" data-threat-path="'+threat.path+'"><strong>'+CAMPAIGN_VICTORY_NAMES[threat.path]+'</strong><span>'+escapeCampaignText(countryName(threat.owner))+' · '+status+'</span></button>';
+  return '<button type="button" class="'+threat.path+'" data-threat-path="'+threat.path+'"><strong>'+CAMPAIGN_VICTORY_NAMES[threat.path]+'</strong><span>'+escapeCampaignText(intelCountryName(threat.owner))+' · '+status+'</span></button>';
  }).join('');
  if(panel.dataset.content!==content){
   const focused=document.activeElement?.dataset?.threatPath;
@@ -8755,8 +8925,8 @@ function renderCampaignPanel(){
   trade:[['Рынки с повторными поставками за 4 мин.',p.trade.repeatBuyers.length+' / '+p.trade.requiredPartners],
    ['Выручка за партию',Math.floor(p.trade.turnover)+' / '+rules.turnover+' зл.'],
    ['Торговая выручка в минуту',Math.floor(p.trade.income)+' / '+p.trade.requiredIncome+' зл.'],
-   ['Золото в казне · порог 51%',gold(p.trade.gold)+' / '+gold(p.trade.requiredGold)+' зл.'],
-   ['Доход за 30 дней · порог 51%',gold(p.trade.monthlyIncome)+' / '+gold(p.trade.requiredMonthlyIncome)+' зл.'],
+   ['Золото в казне · порог '+Math.round(ECONOMIC_SHARE*100)+'%',gold(p.trade.gold)+' / '+gold(p.trade.requiredGold)+' зл.'],
+   ['Доход за 30 дней · порог '+Math.round(ECONOMIC_SHARE*100)+'%',gold(p.trade.monthlyIncome)+' / '+gold(p.trade.requiredMonthlyIncome)+' зл.'],
    ['Условия удерживаются',Math.floor(p.trade.held)+' / '+rules.tradeHold+' сек.']],
   military:[['Стартовые столицы под контролем',p.military.held.length+' / '+p.military.requiredCapitals],
    ['Своя стартовая столица',p.military.holdsOwn?'Под контролем':'Потеряна']],
@@ -8767,13 +8937,13 @@ function renderCampaignPanel(){
  };
  $('campaign-race').textContent=c.result
   ?(c.result.owner==='you'?'Вы победили. ':'Соперник победил · '+countryName(c.result.owner)+'. ')+CAMPAIGN_VICTORY_NAMES[c.result.path]
-  :leader?.score>=.62
+  :leader?.score>=.62&&campaignFog.knowsOwner(leader.owner)
    ?(leader.owner==='you'?'Вы лидируете':countryName(leader.owner)+' лидирует')+' · '+CAMPAIGN_VICTORY_NAMES[leader.path].toLowerCase()+' · '+Math.floor(leader.score*100)+'%'
    :remaining?'Торговая и дипломатическая победы доступны после первых '+rules.minTime/60+' минут. Осталось '+remaining+' сек.':'Побеждает первая держава, которая выполнит условия одного из путей.';
  const regions=new Map(state.regions.map(r=>[r.id,r]));
  const cities=[...c.startingCapitals].map(([id,founder])=>{
   const r=regions.get(id);
-  if(!r)return '';
+  if(!r||!campaignFog.seesRegion(id))return '';
   const claim=r.owner==='you'?'held':'foreign';
   const owner=r.owner==='neutral'?'Нейтральное герцогство':countryName(r.owner);
   const tooltip=('Стартовая столица державы «'+countryName(founder)+'». Сейчас город контролирует '+owner)
@@ -8784,14 +8954,15 @@ function renderCampaignPanel(){
  const allianceLegends=p.diplomacy.activeAlliances.map(pact=>countryName(pact.owner)+
   (pact.matureAt>state.economy.seconds?' ('+campaignTime(pact.matureAt-state.economy.seconds)+')':'')).join(' · ');
  const hints={
-  trade:'Соберите 51% от общей казны остальных держав и получайте 51% от суммы их положительных доходов. Доход за 30 игровых дней учитывает налоги, торговлю и текущие расходы. Эмбарго временно закрывает взаимную торговлю.',
+  trade:'Соберите '+Math.round(ECONOMIC_SHARE*100)+'% от общей казны остальных держав и получайте '+Math.round(ECONOMIC_SHARE*100)+'% от суммы их положительных доходов. Доход за 30 игровых дней учитывает налоги, торговлю и текущие расходы. Эмбарго временно закрывает взаимную торговлю.',
   diplomacy:'Заключайте союзы с соседними державами, развивайте столицу и держите её вне осады. Региональные союзы ботов направлены против общего соседа.'
  };
  const content=CAMPAIGN_PATHS.map(path=>{
   const percent=Math.floor(p[path].score*100);
   const details=lines[path].map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('');
-  const rival=c.threats?.[path]?.owner||c.pathLeaders?.[path]?.owners.find(owner=>owner!=='you')||
-   (path==='trade'?[...c.progress].filter(([owner])=>owner!=='you').sort((a,b)=>b[1].trade.score-a[1].trade.score)[0]?.[0]:null);
+  const knownRival=owner=>owner!=='you'&&campaignFog.knowsOwner(owner);
+  const rival=[c.threats?.[path]?.owner,...(c.pathLeaders?.[path]?.owners||[])].find(knownRival)||
+   (path==='trade'?[...c.progress].filter(([owner])=>knownRival(owner)).sort((a,b)=>b[1].trade.score-a[1].trade.score)[0]?.[0]:null);
   const rivalProgress=c.progress.get(rival)?.[path];
   const ownStatus=path!=='military'&&(p[path].eligible?'До победы '+campaignTime(p[path].remaining):p[path].blockedFor?'Отсчёт приостановлен · сброс через '+campaignTime(p[path].blockedFor):'Ожидаем выполнения условий');
   const rivalStatus=rivalProgress&&(path==='trade'?
@@ -8802,7 +8973,7 @@ function renderCampaignPanel(){
   const embargo=path==='trade'&&rivalProgress&&!c.result?tradeEmbargoControl(rival):null;
   const embargoButton=embargo?'<button type="button" data-campaign-embargo="'+escapeCampaignText(rival)+'"'+(embargo.disabled?' disabled':'')+'>'+embargo.label+'</button>':'';
   const rivalLine=rivalStatus?'<div class="campaign-rival"><button type="button" data-campaign-owner="'+escapeCampaignText(rival)+'">'+escapeCampaignText(countryName(rival))+' · '+Math.floor(rivalProgress.score*100)+'%</button><small>'+rivalStatus+(rivalTimer?'<br>'+rivalTimer:'')+'</small>'+embargoButton+'</div>':'';
-  const rivalTotals=path==='trade'?'<small>У остальных держав · казна '+gold(p.trade.rivalGold)+' зл. · доход за 30 дней '+gold(p.trade.rivalIncome)+' зл.</small>':'';
+  const rivalTotals=path==='trade'&&[...c.progress.keys()].every(owner=>campaignFog.knowsOwner(owner))?'<small>У остальных держав · казна '+gold(p.trade.rivalGold)+' зл. · доход за 30 дней '+gold(p.trade.rivalIncome)+' зл.</small>':'';
   return '<section class="campaign-path '+path+'"><div class="campaign-path-title"><h3>'+CAMPAIGN_VICTORY_NAMES[path]+'</h3><b>'+percent+'%</b></div>'+
    '<progress aria-label="'+CAMPAIGN_VICTORY_NAMES[path]+'" value="'+percent+'" max="100"></progress><dl>'+details+'</dl>'+rivalTotals+
    (path==='military'?'<p class="campaign-capital-rule">Удержите все стартовые столицы одновременно.</p><div class="campaign-cities">'+cities+'</div>':
@@ -8823,14 +8994,14 @@ function onCampaignPact(a,b,against){
   recordRecapMoment(state,'alliance',{regionId,title:'Заключён союз',detail:countryName(other),weight:77});
   addNotice('diplomacy','Союз заключён',countryName(other)+' · взаимный проход и оборона.',regionId);
  }
- else if(against==='you')addNotice('diplomacy','Региональный союз против вас',countryName(a)+' и '+countryName(b)+' договорились действовать вместе на вашей общей границе.',state.factions[a]?.regionId);
+ else if(against==='you')addNotice('diplomacy','Региональный союз против вас',intelCountryName(a)+' и '+intelCountryName(b)+' договорились действовать вместе на вашей общей границе.',state.factions[a]?.regionId);
 }
 let recapPlayback=null;
 $('campaign-recap').hidden=true;
 $('campaign-finale').hidden=true;
 function recapDate(time){
  const date=gameDate(time);
- return globalThis.gameI18n?.date(date)??(date.day+' '+MONTHS_RU[date.month]+' '+date.year+' г.');
+ return globalThis.gameI18n?.date(date)??(date.day+' '+MONTHS_RU[date.month]+' '+campaignYearText(date.year));
 }
 function recapPolygons(polygons){
  const shape=new Path2D();
@@ -9015,6 +9186,7 @@ function drawCampaignReplay(now){
 }
 function onCampaignEnd(result){
  if(occupationDialog.open)occupationDialog.close();
+ state.achievementEvents?.victory(result);
  const won=result.owner==='you';
  const title=CAMPAIGN_VICTORY_NAMES[result.path]+'!';
  const recap=finishCampaignRecap(state,result,title);
@@ -9105,7 +9277,7 @@ $('campaign-paths').onclick=event=>{
  const cityId=event.target.dataset?.campaignCity;
  if(cityId==null)return;
  const r=state.regions.find(region=>region.id===Number(cityId));
- if(r){cam.x=r.slots[0].x;cam.z=r.slots[0].z;dirtyLabels=true;setSelected(r)}
+ if(r&&campaignFog.seesRegion(r.id)){cam.x=r.slots[0].x;cam.z=r.slots[0].z;dirtyLabels=true;setSelected(r)}
 };
 $('campaign-watch-recap').onclick=()=>openCampaignReplay(true);
 $('campaign-reopen-recap').onclick=()=>openCampaignReplay(true,'goals');
@@ -9437,14 +9609,13 @@ mapSurface.addEventListener('pointerdown',e=>{
 canvas.addEventListener('pointermove',e=>{let rect=canvas.getBoundingClientRect();if(drag){if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>4)drag.moved=true;if(drag.moved){if(drag.select){updateSelectionBox(rect,e.clientX-rect.left,e.clientY-rect.top)}else if(drag.button===1){const speed=preferences.mouseSpeed/100;moveCameraScreen((e.clientX-drag.lastX)*speed,(e.clientY-drag.lastY)*speed)}}drag.lastX=e.clientX;drag.lastY=e.clientY}
  const x=e.clientX-rect.left,y=e.clientY-rect.top;
  if(councilMapOrder)return;
- if(mode){hoverPlacement(x,y);return}
- const p=unproject(x,y);
- hoverRegion=regionAt(state.regions,p.x,p.z);
+ if(mode)hoverPlacement(x,y);
 });
 $('cargo-close').onclick=()=>{selectedCargo=null;selectedCargoGroup=[];$('cargo-inspector').hidden=true};
 function mapCandidates(x,y){let list=[];for(const [unit,el] of marchElements){if(el.hidden)continue;let dx=parseFloat(el.style.left)-x,dy=parseFloat(el.style.top)-y,d=Math.hypot(dx,dy);if(d<=32)list.push({el,d,label:el.title||'Армия'})}for(const [ship,el] of cargoElements){if(el.hidden)continue;let dx=parseFloat(el.style.left)-x,dy=parseFloat(el.style.top)-y,d=Math.hypot(dx,dy);if(d<=32)list.push({el,d,label:cargoDescription(ship)})}return list.sort((a,b)=>a.d-b.d)}
 function chooseMapCandidate(x,y){let options=mapCandidates(x,y);if(!options.length){$('object-chooser').hidden=true;return false}if(options.length===1){options[0].el.click();return true}let menu=$('object-chooser');menu.textContent='';menu.hidden=false;menu.style.left=Math.max(8,Math.min(canvas.clientWidth-240,x))+'px';menu.style.top=Math.max(55,Math.min(canvas.clientHeight-200,y))+'px';for(const option of options.slice(0,8)){let button=document.createElement('button');button.type='button';button.textContent=option.label;button.onclick=()=>{menu.hidden=true;option.el.click()};menu.appendChild(button)}return true}
 canvas.addEventListener('pointerup',e=>{if(!drag)return;let moved=drag.moved,button=drag.button,select=drag.select,startX=drag.x,startY=drag.y;let rect=canvas.getBoundingClientRect();$('selection-box').hidden=true;drag=null;if(moved){if(select){if(selectedWarship)$('placement').hidden=true;selectedWarship=null;selectArea(startX-rect.left,startY-rect.top,e.clientX-rect.left,e.clientY-rect.top)}return}if(button===2&&mode){selectMode(mode);return}if(button!==0)return;
+ if(diplomaticAtlas.needsClip&&!diplomaticAtlas.contains(e.clientX-rect.left,e.clientY-rect.top))return;
  if(councilMapOrder){
   const hit=placementGroundAtScreen(e.clientX-rect.left,e.clientY-rect.top);
   assignCouncilAdvisor(hit?.region);
@@ -9490,21 +9661,93 @@ canvas.addEventListener('pointerup',e=>{if(!drag)return;let moved=drag.moved,but
 canvas.addEventListener('pointercancel',()=>{drag=null;$('selection-box').hidden=true});
 canvas.addEventListener('wheel',e=>{
  e.preventDefault();
- const rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
- const previous=cam.scale,old=unproject(x,y);
- cam.scale=Math.max(MIN_MAP_ZOOM,Math.min(MAX_MAP_ZOOM,previous*Math.exp(-e.deltaY*.001*preferences.zoomSpeed/100)));
- if(cam.scale===MIN_MAP_ZOOM&&previous!==MIN_MAP_ZOOM&&atlasAvailable()){
-  atlasCenterAtMinimum={x:cam.x,z:cam.z,elapsed:0};
- }else{
-  const next=unproject(x,y);
-  cam.x+=old.x-next.x;cam.z+=old.z-next.z;
- }
- mapView();
- dirtyLabels=true;
- if(mode&&!councilMapOrder)hoverPlacement(x,y);
+ const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?(viewportHeight||window.innerHeight):1);
+ if(delta)wheelInput={clientX:e.clientX,clientY:e.clientY,delta:(wheelInput?.delta??0)+delta};
 },{passive:false});
-function focusCapital(){atlasCenterAtMinimum=null;let r=state.regions.find(x=>x.id===state.capitalId);if(r){cam.x=r.slots[0].x;cam.z=r.slots[0].z}cam.yaw=0;cam.tilt=DEFAULT_CAMERA_TILT;dirtyLabels=true}
+function focusCapital(){atlasCenterAtMinimum=null;wheelInput=null;wheelZoom=null;let r=state.regions.find(x=>x.id===state.capitalId);if(r){cam.x=r.slots[0].x;cam.z=r.slots[0].z}cam.yaw=0;cam.tilt=DEFAULT_CAMERA_TILT;dirtyLabels=true}
 $('camera-home').onclick=focusCapital;
+const controlGroups=new Map();
+let controlGroupCampaign=null,lastGroupTap=null;
+
+function currentGroupItems(){
+ const armies=selectedArmy?[selectedArmy]:selectedGroup;
+ if(armies.length)return armies.map(selection=>({kind:'army',selection,ref:armySelectionKey(selection)}));
+ if(selectedWarship)return [{kind:'ship',ref:selectedWarship}];
+ if(selectedBuilding)return [{kind:'building',ref:selectedBuilding.building,region:selectedBuilding.region}];
+ const cargo=selectedCargo?[selectedCargo]:selectedCargoGroup;
+ if(cargo.length)return cargo.map(ref=>({kind:'cargo',ref}));
+ if(inspectedRetinue&&!$('cargo-inspector').hidden)return [inspectedRetinue];
+ return state.selected?[{kind:'region',ref:state.selected}]:[];
+}
+function groupItemPoint(item){
+ const {kind,selection,ref,region}=item;
+ if(!ref)return null;
+ if(kind==='army'||kind==='retinue'){
+  if(ref.owner!=='you'||ref.troops<=0||!!armySelectionVassal(state,selection)!==(kind==='retinue'))return null;
+  if(selection.kind==='garrison'){
+   const land=state.regions.find(r=>r.id===selection.regionId&&r.owner==='you');
+   return armySelectionKey(selection)===ref?land?.slots[0]:null;
+  }
+  if(state.fieldArmies?.includes(ref))return ref.location.point;
+  if(state.armyMoves?.includes(ref))return pointOnRoute(ref.path,armyMarchElapsed(ref,simClock)/ref.duration);
+  return null;
+ }
+ if(kind==='ship')return ref.owner==='you'&&state.warships?.includes(ref)?navalVisualPose(ref,simClock).point:null;
+ if(kind==='cargo')return shipmentOwner(ref)==='you'&&state.economy?.shipments.includes(ref)?pointOnRoute(ref.path,cargoProgress(ref)):null;
+ if(kind==='building')return region.owner==='you'&&state.regions.includes(region)&&region.buildings.includes(ref)?ref:null;
+ return ref.owner==='you'&&state.regions.includes(ref)?ref.slots[0]:null;
+}
+function recallControlGroup(items,center){
+ if(mode)selectMode(mode);
+ selectedWarship=null;selectedArmy=null;selectedGroup=[];selectedCargo=null;selectedCargoGroup=[];
+ inspectedRetinue=null;
+ $('cargo-inspector').hidden=true;$('placement').hidden=true;$('object-chooser').hidden=true;
+ closeBuilding();
+ if(center){
+  wheelInput=null;wheelZoom=null;atlasCenterAtMinimum=null;cameraKeys.clear();
+  if(mapView().cartographic)cam.scale=.012;
+  cam.x=items.reduce((x,item)=>x+item.point.x,0)/items.length;
+  cam.z=items.reduce((z,item)=>z+item.point.z,0)/items.length;
+  dirtyLabels=true;
+ }
+ const first=items[0];
+ if(first.kind!=='building')setSelected(first.kind==='region'?first.ref:null);
+ if(first.kind==='building')inspectMapBuilding(first.region,first.ref);
+ if(first.kind==='ship')selectWarship(first.ref);
+ if(first.kind==='retinue')clickArmyBadge({owner:'you',house:armySelectionVassal(state,first.selection),key:first.ref,
+  point:first.point,troops:first.ref.troops,selection:first.selection,label:'Армия феодала'},{});
+ if(first.kind==='army'){
+  if(items.length===1)selectArmy(first.selection);
+  else{selectedGroup=items.map(item=>item.selection);playSelectionSound('unit')}
+ }
+ if(first.kind==='cargo'){
+  if(items.length===1){selectedCargo=first.ref;$('object-title').textContent='ВЫБРАННЫЙ ОБОЗ'}
+  else selectedCargoGroup=items.map(item=>item.ref);
+  $('cargo-inspector').hidden=false;
+ }
+ renderMarches();renderCargo();renderFleet();
+}
+function handleControlGroup(event){
+ const key=/^(?:Digit|Numpad)([0-9])$/.exec(event.code)?.[1];
+ if(key==null||event.altKey||event.metaKey||event.shiftKey||!state.started||state.defeated||!$('border-modal').hidden||gameShell?.paused)return false;
+ if(controlGroupCampaign!==state.campaign){controlGroupCampaign=state.campaign;controlGroups.clear();lastGroupTap=null}
+ if(!event.ctrlKey&&!controlGroups.has(key)){lastGroupTap=null;return false}
+ event.preventDefault();
+ if(event.repeat)return true;
+ if(event.ctrlKey){
+  const items=currentGroupItems().filter(groupItemPoint);
+  if(items.length){controlGroups.set(key,items);flash('Группа '+key+' сохранена')}
+  else flash('Выберите свои объекты для группы');
+  lastGroupTap=null;
+  return true;
+ }
+ const items=controlGroups.get(key).map(item=>({...item,point:groupItemPoint(item)})).filter(item=>item.point);
+ if(!items.length){controlGroups.delete(key);lastGroupTap=null;flash('Группа '+key+' больше недоступна');return true}
+ const now=performance.now(),center=lastGroupTap?.key===key&&now-lastGroupTap.time<380;
+ recallControlGroup(items,center);
+ lastGroupTap=center?null:{key,time:now};
+ return true;
+}
 window.addEventListener('keydown',e=>{
  if(occupationDialog.open)return;
  if($('settings-panel').open)return;
@@ -9532,6 +9775,7 @@ window.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&!$('council-month-report').hidden){$('council-month-close').onclick();return}
  if(e.key!=='Escape'&&['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName))return;
  if(e.key==='Escape'&&councilMapOrder){$('council-map-cancel').onclick();return}
+ if(!councilMapOrder&&handleControlGroup(e))return;
  const shortcut=e.ctrlKey||e.metaKey||e.altKey?undefined:gameSettings.actionFor(e.code);
  if (shortcut==='muster' && !e.repeat && state.started && !state.defeated && $('border-modal').hidden) {
   setMusterOpen($('muster-panel').hidden); e.preventDefault?.(); return;
@@ -9548,7 +9792,7 @@ window.addEventListener('keydown',e=>{
  if(e.defaultPrevented||!shortcut)return;
  if(shortcut==='capital'){focusCapital();e.preventDefault();return;}
  if(Object.hasOwn(TYPES,shortcut)){if(!e.repeat)selectMode(shortcut);e.preventDefault();return;}
- if(shortcut.startsWith('camera')||shortcut.startsWith('turn')||shortcut.startsWith('tilt')){cameraKeys.set(e.code,shortcut);e.preventDefault();}
+ if(shortcut.startsWith('camera')){cameraKeys.set(e.code,shortcut);e.preventDefault();}
 });
 window.addEventListener('keyup',e=>cameraKeys.delete(e.code));
 function clearCameraInput(){cameraKeys.clear();drag=null;$('selection-box').hidden=true;}
@@ -9563,7 +9807,7 @@ function resetGame(){
  warAlerts.length=0;warAlertReturnFocus=null;$('war-alert').hidden=true;closeCampaignReplay(false);resetGameFeedback();$('app').classList.add('campaign-setup');hideActionExplanation();duchyTab='overview';$('duchy-pages').scrollTop=0;
  for(const id of ['duchy-control-details','duchy-war-details'])$(id).open=false;$('council-month-report').hidden=true;showCouncil(false);showCouncilTab('steward');
  councilDrafts.clear();cityAdvisors.clear();
- showCampaignPanel(false);$('campaign-finale').hidden=true;realmFilter='all';for(const filter of realmFilters) $('realm-'+filter).setAttribute('aria-pressed',String(filter==='all'));$('fleet-actions').hidden=true;selectedWarship=null;for(const marker of fleetMarkers.values())marker.remove();fleetMarkers.clear();orderPing=null;$('order-ping').hidden=true;$('patrol-range').hidden=true;$('muster-list').dataset.regions='';setMusterOpen(false);$('realm-overview').hidden=true;$('realm-overview-toggle').setAttribute('aria-expanded','false');closeBorderModal();$('defeat').hidden=true;$('notifications-panel').hidden=true;$('notifications-toggle').setAttribute('aria-expanded','false');closeBuilding();for(const el of cargoElements.values())el.remove();cargoElements.clear();$('effects-layer').textContent='';$('resource-bar').hidden=true;simClock=0;lastFrame=null;state={regions:HISTORICAL_REGIONS.map(initRegion),gold:450,started:false,selected:null};updateParcelStyles([]);mode=null;hover=null;$('app').classList.remove('placing-buildings');$('army-layer').style.zIndex='4';$('cargo-layer').style.zIndex='3';selectedArmy=null;selectedGroup=[];selectedCargo=null;selectedCargoGroup=[];$('selection-box').hidden=true;$('cargo-inspector').hidden=true;$('object-chooser').hidden=true;lastSlotAffordability='';playerGeneralSlot=1;for(const el of battlePanels.values())el.remove();battlePanels.clear();for(const el of siegePanels.values())el.remove();siegePanels.clear();if(trafficBuffer){gl.deleteBuffer(trafficBuffer.buffer);trafficBuffer=null}if(selectedRouteBuffer){gl.deleteBuffer(selectedRouteBuffer.buffer);selectedRouteBuffer=null}selectedRoutePath=null;deleteMeshBatch(parcelDecorBuffer);parcelDecorBuffer=null;deleteMeshBatch(housingDetailBuffer);housingDetailBuffer=null;deleteMeshBatch(housingProxyBuffer);housingProxyBuffer=null;deleteMeshBatch(farmHedgeBuffer);farmHedgeBuffer=null;parcelSignature='';parcelSurfaceSignature='';trafficRebuildAt=0;for(const el of marchElements.values())el.remove();marchElements.clear();document.querySelectorAll('.tool').forEach(b=>b.classList.remove('active'));$('intro').hidden=false;$('placement').hidden=true;clearGhost();buildingsBuffer=geometryForBuildings();rebuildRoads();cam=startingCamera();clearCountryTints();refreshBorders();dirtyLabels=true;renderNotifications();updateUI()}
+ showCampaignPanel(false);$('campaign-finale').hidden=true;realmFilter='all';for(const filter of realmFilters) $('realm-'+filter).setAttribute('aria-pressed',String(filter==='all'));$('fleet-actions').hidden=true;selectedWarship=null;for(const marker of fleetMarkers.values())marker.remove();fleetMarkers.clear();orderPing=null;$('order-ping').hidden=true;$('patrol-range').hidden=true;$('muster-list').dataset.regions='';setMusterOpen(false);$('realm-overview').hidden=true;$('realm-overview-toggle').setAttribute('aria-expanded','false');closeBorderModal();$('defeat').hidden=true;$('notifications-panel').hidden=true;$('notifications-toggle').setAttribute('aria-expanded','false');closeBuilding();for(const el of cargoElements.values())el.remove();cargoElements.clear();$('effects-layer').textContent='';$('resource-bar').hidden=true;simClock=0;lastFrame=null;state={regions:campaignRegions(),gold:modRule('start.gold',450),started:false,selected:null};updateParcelStyles([]);mode=null;hover=null;$('app').classList.remove('placing-buildings');$('army-layer').style.zIndex='4';$('cargo-layer').style.zIndex='3';selectedArmy=null;selectedGroup=[];selectedCargo=null;selectedCargoGroup=[];$('selection-box').hidden=true;$('cargo-inspector').hidden=true;$('object-chooser').hidden=true;lastSlotAffordability='';playerGeneralSlot=1;for(const el of battlePanels.values())el.remove();battlePanels.clear();for(const el of siegePanels.values())el.remove();siegePanels.clear();if(trafficBuffer){gl.deleteBuffer(trafficBuffer.buffer);trafficBuffer=null}if(selectedRouteBuffer){gl.deleteBuffer(selectedRouteBuffer.buffer);selectedRouteBuffer=null}selectedRoutePath=null;deleteMeshBatch(parcelDecorBuffer);parcelDecorBuffer=null;deleteMeshBatch(housingDetailBuffer);housingDetailBuffer=null;deleteMeshBatch(housingProxyBuffer);housingProxyBuffer=null;deleteMeshBatch(farmHedgeBuffer);farmHedgeBuffer=null;parcelSignature='';parcelSurfaceSignature='';trafficRebuildAt=0;for(const el of marchElements.values())el.remove();marchElements.clear();document.querySelectorAll('.tool').forEach(b=>b.classList.remove('active'));$('intro').hidden=false;$('placement').hidden=true;clearGhost();buildingsBuffer=geometryForBuildings();rebuildRoads();cam=startingCamera();clearCountryTints();refreshBorders();dirtyLabels=true;renderNotifications();updateUI()}
 $('reset').onclick=resetGame;
 closeBorderModal();$('notifications-panel').hidden=true;renderNotifications();updateUI();
 const MALAGA_START_BUILDINGS={port:[3,'port'],sawmill:[5,'wood'],mine:[2,'iron'],weaver:[5,'cloth']};
@@ -9611,6 +9855,66 @@ if(pilotLand){
   }
  }
 }
+function canSaveCampaign(){
+ return state.started&&!state.defeated&&(!state.campaign?.result||state.campaign.exploring);
+}
+let campaignSaveInFlight=null,lastAutosave=0;
+function saveCurrentCampaign(){
+ if(!canSaveCampaign())return Promise.reject(Error('Нет активной партии'));
+ if(campaignSaveInFlight)return campaignSaveInFlight;
+ const {achievementEvents,...campaignState}=state;
+ campaignState.visualJobs=[];campaignState.botActions=new Map();
+ const intel={explored:campaignFog.explored,knownOwners:campaignFog.knownOwners};
+ const groups=controlGroupCampaign===state.campaign?controlGroups:new Map();
+ campaignSaveInFlight=Promise.resolve().then(()=>{
+  const data={version:1,map:GAME_MAP?.id||'baltic',modSetup:activeModSetup,data:encodeCampaignGraph({state:campaignState,cam,intel,groups})};
+  return gamePersistence.saveCampaign(data);
+ }).finally(()=>{campaignSaveInFlight=null});
+ return campaignSaveInFlight;
+}
+function autosaveCampaign(){
+ const seconds=state.economy?.seconds||0;
+ if(seconds<lastAutosave)lastAutosave=0;
+ if(!canSaveCampaign()||campaignSaveInFlight||seconds-lastAutosave<60)return;
+ lastAutosave=seconds;
+ saveCurrentCampaign().catch(error=>console.warn('Автосохранение:',error));
+}
+function restoreSavedCampaign(save){
+ if(save?.version!==1||save.map!==(GAME_MAP?.id||'baltic'))throw Error('Несовместимая партия');
+ const restored=decodeCampaignGraph(save.data),next=restored.state;
+ if(!next?.started||!next.campaign||!next.economy||!(next.network?.nodes instanceof Map)||
+    next.regions?.length!==HISTORICAL_REGIONS.length||next.regions.some((region,index)=>region.key!==HISTORICAL_REGIONS[index].key))
+  throw Error('Несовместимая карта сохранённой партии');
+ const selection=next.selected;
+ next.selected=null;
+ state=globalThis.__gameState=next;
+ state.visualJobs=[];state.botActions=new Map();
+ attachCampaignHooks();
+ for(const [index,owner] of Object.keys(state.factions).entries())FACTION_COLORS[owner]??=rivalColor(index);
+ const camera=restored.cam;
+ if(camera&&['x','z','scale','yaw','tilt'].every(key=>Number.isFinite(camera[key])))cam=camera;
+ controlGroups.clear();
+ for(const [key,items] of restored.groups)controlGroups.set(key,items);
+ controlGroupCampaign=state.campaign;lastGroupTap=null;
+ // Adopt the new state before recomputing sight, so newly visited land is kept.
+ campaignFog.state=state;
+ campaignFog.explored=restored.intel.explored;
+ campaignFog.knownOwners=restored.intel.knownOwners;
+ lastAutosave=state.economy.seconds;
+ $('app').classList.remove('campaign-setup');
+ $('intro').hidden=true;$('resource-bar').hidden=false;
+ rebuildRoads();refreshBorders();rebuildParcelSurfaces();
+ for(const owner of ['you',...Object.keys(state.factions)])rebuildCountryTint(owner);
+ updateCampaignFog();buildingsBuffer=geometryForBuildings();
+ if(state.economy.roadTraffic?.size)rebuildTrafficRoads();
+ setSelected(selection);renderNotifications();updateUI();
+ dirtyLabels=true;
+}
+globalThis.campaignSave={available:canSaveCampaign,write:saveCurrentCampaign};
 rebuildWaterways();
+if(globalThis.pendingCampaignSave){
+ restoreSavedCampaign(globalThis.pendingCampaignSave);
+ globalThis.pendingCampaignSave=null;
+}
 mapImagesRegistered=true;reportMapMaterials();
 requestAnimationFrame(draw);

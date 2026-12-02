@@ -47,7 +47,7 @@ globalThis.balticLocaleCatalog = `
 1 древесина за каждые 10% корпуса|1 wood for every 10% of the body|1 Holz für jeden 10% des Körpers|1 bois pour 10 % du corps|1 madera por cada 10% del cuerpo|1 madeira para cada 10% do corpo|1 drewno na każde 10% ciała|Vücudun her %10'u için 1 ahşap|每10%的机体有1根木头|1 体内10%の木材|몸의 10 %를 위한 1개의 나무|1 деревина за кожні 10% корпусу
 1 комплект снаряжения|1 set of equipment|1 Satz Ausrüstung|1 ensemble d'équipements|1 equipo|1 conjunto de equipamentos|1 zestaw urządzeń|1 set of ekipman|1套设备|1組の装置|장비의 1 세트|1 комплект спорядження
 1 место|1st place|1. Platz|1ère place|Primer lugar|1o lugar|Pierwsze miejsce|1. yer|第1个|1位目1位|1위|1 місце
-1 января 1619 г.|January 1, 1619.|1. Januar 1619.|1er janvier 1619.|1 de enero de 1619.|1 de Janeiro de 1619.|1 stycznia 1619.|1 Ocak 1619.|1619年1月1日 (英语).|1619年1月1日|1월 1, 1619.|1 січня 1619.
+У карты неверная дата начала.|The map has an invalid start date.|Die Karte hat ein ungültiges Startdatum.|La carte a une date de début invalide.|La fecha inicial del mapa no es válida.|A data inicial do mapa é inválida.|Mapa ma nieprawidłową datę początkową.|Haritanın başlangıç tarihi geçersiz.|地图的开始日期无效。|マップの開始日が無効です。|지도의 시작 날짜가 올바르지 않습니다.|Карта має недійсну дату початку.
 100 · {0} с{1}|100 · {0} from {1}|100 · {0} von {1}|100 · {0} à partir de {1}|100 · {0} de {1}|100 · {0} de {1}|100 · {0} od {1}|100 · {1}'den {0}|100 - {0},从{1}|100・{0} から {1}|100 · {0} 에서 {1}|100 · {0} з {1}
 100 жителей|100 inhabitants|100 Einwohner|100 habitants|100 habitantes|100 habitantes|100 mieszkańców|100 sakinleri|100名居民|100人の住民|100 주민|100 жителів
 100 жителей ·|100 inhabitants|100 Einwohner|100 habitants|100 habitantes|100 habitantes|100 mieszkańców|100 sakinleri|100名居民|100人の住民|100 주민|100 жителів ·
@@ -417,7 +417,6 @@ Shift + своя армия: объединить|Shift + your army: unite|Shift
 Балтийская гавань|Baltic harbour|Ostseehafen|Port de la Baltique|Puerto báltico|Porto do Báltico|Port bałtycki|Baltık limanı|波罗的海港口|バルティックハーバー|발트 해머|Балтійська гавань
 Балтийские|Baltic|Baltic|Baltic|Baltic|Baltic|Baltic|Baltic|波罗的海|バルトの|발트의|Балтійські
 Балтийские порты и земли Восточной Европы|Baltic ports and the lands of Eastern Europe|Ostseehäfen und Länder Osteuropas|Ports de la Baltique et terres d’Europe orientale|Puertos bálticos y tierras de Europa oriental|Portos bálticos e terras da Europa Oriental|Porty Bałtyku i ziemie Europy Wschodniej|Baltık limanları ve Doğu Avrupa toprakları|波罗的海港口与东欧领土|バルト海の港と東欧の地|발트해 항구와 동유럽 영토|Балтійські порти та землі Східної Європи
-Балтийские пути|Baltic Ways|Baltic Ways|Baltic Ways|Baltic Ways|Baltic Ways|Baltic Ways|Baltic Ways|波罗的海之路|バルトの航路|발트의 길|Балтійські шляхи
 БАЛТИЙСКОЕ МОРЕ|Baltic Sea|Ostsee|Mer Baltique|Mar Báltico|Mar Báltico|Morze Bałtyckie|Baltık Denizi|波罗的海|バルト海|Baltic 바다|БАЛТІЙСЬКЕ МОРЕ
 Бари|Bari|Bari|Bari|Bari|Bari|Bari|Bari|巴里 贝利|バリ|바리(Bari)|Барі
 Барселона|Barcelona|Barcelona|Barcelone|Barcelona|Barcelona|Barcelona|Barcelona Barcelona|巴塞罗那|バルセロナ|담당자: Ms.|Барселона
@@ -2480,4 +2479,154 @@ Shift + своя армия: объединить|Shift + your army: unite|Shift
 Кременецкое|Kremenets|Kremenez|Kremenets|Kremenets|Kremenets|Krzemieniec|Kremenets|克列梅涅茨|クレメネツィ|크레메네츠|Кременецьке
 Мозырь|Mozyr|Masyr|Mazyr|Mazyr|Mazyr|Mozyrz|Mazır|莫济里|マズィル|마지르|Мозир
 Мозырское|Mozyr|Masyr|Mazyr|Mazyr|Mazyr|Mozyrz|Mazır|莫济里|マズィル|마지르|Мозирське
+Моды|Mods|Mods|Mods|Mods|Mods|Mody|Modlar|模组|MOD|모드|Моди
+Папка модов|Mods folder|Mod-Ordner|Dossier des mods|Carpeta de mods|Pasta de mods|Folder modów|Mod klasörü|模组文件夹|MODフォルダー|모드 폴더|Папка модів
+Обновить список|Refresh list|Liste aktualisieren|Actualiser la liste|Actualizar lista|Atualizar lista|Odśwież listę|Listeyi yenile|刷新列表|一覧を更新|목록 새로 고침|Оновити список
+Включить|Enable|Aktivieren|Activer|Activar|Ativar|Włącz|Etkinleştir|启用|有効にする|활성화|Увімкнути
+Отключить|Disable|Deaktivieren|Désactiver|Desactivar|Desativar|Wyłącz|Devre dışı bırak|禁用|無効にする|비활성화|Вимкнути
+Локальный мод|Local mod|Lokaler Mod|Mod local|Mod local|Mod local|Mod lokalny|Yerel mod|本地模组|ローカルMOD|로컬 모드|Локальний мод
+Моды пока не установлены.|No mods installed.|Keine Mods installiert.|Aucun mod installé.|No hay mods instalados.|Nenhum mod instalado.|Brak zainstalowanych modów.|Yüklü mod yok.|尚未安装模组。|MODがインストールされていません。|설치된 모드가 없습니다.|Моди ще не встановлено.
+Проверяем моды…|Checking mods…|Mods werden geprüft…|Vérification des mods…|Comprobando mods…|Verificando mods…|Sprawdzanie modów…|Modlar denetleniyor…|正在检查模组…|MODを確認中…|모드 확인 중…|Перевіряємо моди…
+Ожидает загрузки в Steam.|Waiting for Steam to download.|Wartet auf den Steam-Download.|En attente du téléchargement Steam.|Esperando la descarga de Steam.|Aguardando o download no Steam.|Oczekiwanie na pobranie przez Steam.|Steam indirmesi bekleniyor.|正在等待 Steam 下载。|Steamでのダウンロードを待っています。|Steam 다운로드 대기 중입니다.|Очікує завантаження в Steam.
+Изменения вступят в силу при загрузке карты.|Changes apply when the map loads.|Änderungen gelten beim Laden der Karte.|Les changements s’appliquent au chargement de la carte.|Los cambios se aplican al cargar el mapa.|As alterações serão aplicadas ao carregar o mapa.|Zmiany zostaną zastosowane po wczytaniu mapy.|Değişiklikler harita yüklenince uygulanır.|更改将在加载地图时生效。|マップ読み込み時に変更が適用されます。|지도를 불러올 때 변경 사항이 적용됩니다.|Зміни набудуть чинності після завантаження карти.
+Мастерская доступна при запуске игры с её App ID в Steam.|Workshop is available when the game runs with its own Steam App ID.|Der Workshop ist verfügbar, wenn das Spiel mit seiner Steam-App-ID läuft.|Le Workshop est disponible au lancement du jeu avec son App ID Steam.|Workshop está disponible al iniciar el juego con su App ID de Steam.|O Workshop está disponível quando o jogo usa seu próprio App ID no Steam.|Warsztat jest dostępny po uruchomieniu gry z jej App ID w Steam.|Atölye, oyun kendi Steam App ID’siyle çalışırken kullanılabilir.|使用游戏自己的 Steam App ID 启动时可使用创意工坊。|ゲーム固有の Steam App ID で起動するとワークショップを利用できます。|게임의 Steam App ID로 실행하면 창작마당을 이용할 수 있습니다.|Майстерня доступна при запуску гри з її App ID у Steam.
+Не удалось обновить список модов.|Could not refresh the mod list.|Mod-Liste konnte nicht aktualisiert werden.|Impossible d’actualiser la liste des mods.|No se pudo actualizar la lista de mods.|Não foi possível atualizar a lista de mods.|Nie udało się odświeżyć listy modów.|Mod listesi yenilenemedi.|无法刷新模组列表。|MOD一覧を更新できませんでした。|모드 목록을 새로 고칠 수 없습니다.|Не вдалося оновити список модів.
+Мод «{0}» меняет правила. Достижения в новых партиях отключены.|The “{0}” mod changes the rules. Achievements are disabled in new campaigns.|„{0}“ ändert die Spielregeln. In neuen Kampagnen sind Errungenschaften deaktiviert.|Le mod « {0} » modifie les règles. Les succès sont désactivés dans les nouvelles campagnes.|El mod «{0}» cambia las reglas. Los logros están desactivados en las campañas nuevas.|O mod “{0}” altera as regras. Conquistas estão desativadas em novas campanhas.|Mod „{0}” zmienia zasady. Osiągnięcia w nowych kampaniach są wyłączone.|“{0}” modu kuralları değiştirir. Yeni seferlerde başarımlar devre dışıdır.|模组“{0}”修改了规则。新战役无法获得成就。|MOD「{0}」はルールを変更します。新しいキャンペーンでは実績が無効になります。|‘{0}’ 모드가 규칙을 변경합니다. 새 캠페인에서 도전 과제가 비활성화됩니다.|Мод «{0}» змінює правила. Досягнення в нових кампаніях вимкнено.
+Достижения отключаются при запуске сценария мода «{0}».|Starting a scenario from “{0}” disables achievements for that campaign.|Szenarien aus „{0}“ deaktivieren Errungenschaften für die jeweilige Kampagne.|Lancer un scénario de « {0} » désactive les succès pour cette campagne.|Iniciar un escenario de «{0}» desactiva los logros en esa campaña.|Iniciar um cenário de “{0}” desativa conquistas nessa campanha.|Uruchomienie scenariusza z moda „{0}” wyłącza osiągnięcia w tej kampanii.|“{0}” modundan bir senaryo başlatmak o seferde başarımları devre dışı bırakır.|启动模组“{0}”的剧本会禁用该战役的成就。|MOD「{0}」のシナリオを開始すると、そのキャンペーンでは実績が無効になります。|‘{0}’ 모드의 시나리오를 시작하면 해당 캠페인의 도전 과제가 비활성화됩니다.|Запуск сценарію з мода «{0}» вимикає досягнення в цій кампанії.
+Достижения в этом сценарии отключены.|Achievements are disabled in this scenario.|Errungenschaften sind in diesem Szenario deaktiviert.|Les succès sont désactivés dans ce scénario.|Los logros están desactivados en este escenario.|Conquistas estão desativadas neste cenário.|Osiągnięcia w tym scenariuszu są wyłączone.|Bu senaryoda başarımlar devre dışıdır.|此剧本无法获得成就。|このシナリオでは実績が無効です。|이 시나리오에서는 도전 과제가 비활성화됩니다.|Досягнення в цьому сценарії вимкнено.
+Включённые моды Workshop ещё недоступны. Дождитесь загрузки в Steam или отключите их в меню модов.|Enabled Workshop mods are unavailable. Wait for Steam to download them or disable them in the Mods menu.|Aktivierte Workshop-Mods sind noch nicht verfügbar. Warte auf den Steam-Download oder deaktiviere sie im Mod-Menü.|Des mods Workshop activés sont indisponibles. Attendez la fin du téléchargement Steam ou désactivez-les dans le menu Mods.|Los mods de Workshop activados no están disponibles. Espera la descarga en Steam o desactívalos en el menú de mods.|Mods ativos do Workshop estão indisponíveis. Aguarde o download pelo Steam ou desative-os no menu Mods.|Włączone mody z Warsztatu są niedostępne. Poczekaj na pobranie przez Steam lub wyłącz je w menu modów.|Etkin Atölye modları henüz kullanılamıyor. Steam’in indirmesini bekleyin veya mod menüsünden devre dışı bırakın.|已启用的创意工坊模组尚不可用。请等待 Steam 下载，或在模组菜单中禁用它们。|有効なワークショップMODを利用できません。Steamでのダウンロードを待つか、MODメニューで無効にしてください。|활성화된 창작마당 모드를 사용할 수 없습니다. Steam에서 다운로드될 때까지 기다리거나 모드 메뉴에서 비활성화하세요.|Увімкнені моди Майстерні ще недоступні. Дочекайтеся завантаження у Steam або вимкніть їх у меню модів.
+Список модов сохранён на этом ПК. Steam Cloud пока недоступен.|The mod list was saved on this PC. Steam Cloud is currently unavailable.|Die Mod-Liste wurde auf diesem PC gespeichert. Steam Cloud ist derzeit nicht verfügbar.|La liste des mods est enregistrée sur ce PC. Steam Cloud est temporairement indisponible.|La lista de mods se ha guardado en este PC. Steam Cloud no está disponible por ahora.|A lista de mods foi salva neste PC. O Steam Cloud está indisponível no momento.|Listę modów zapisano na tym komputerze. Steam Cloud jest chwilowo niedostępny.|Mod listesi bu bilgisayara kaydedildi. Steam Cloud şu anda kullanılamıyor.|模组列表已保存在此电脑上。Steam 云目前不可用。|MOD一覧をこのPCに保存しました。現在Steam Cloudは利用できません。|모드 목록을 이 PC에 저장했습니다. 현재 Steam Cloud를 사용할 수 없습니다.|Список модів збережено на цьому ПК. Steam Cloud наразі недоступний.
+Не удалось сохранить список модов.|Could not save the mod list.|Mod-Liste konnte nicht gespeichert werden.|Impossible d’enregistrer la liste des mods.|No se pudo guardar la lista de mods.|Não foi possível salvar a lista de mods.|Nie udało się zapisać listy modów.|Mod listesi kaydedilemedi.|无法保存模组列表。|MOD一覧を保存できませんでした。|모드 목록을 저장할 수 없습니다.|Не вдалося зберегти список модів.
+Правила игры|Game rules|Spielregeln|Règles du jeu|Reglas del juego|Regras do jogo|Zasady gry|Oyun kuralları|游戏规则|ゲームルール|게임 규칙|Правила гри
+Сценарий мода|Mod scenario|Mod-Szenario|Scénario de mod|Escenario de mod|Cenário de mod|Scenariusz moda|Mod senaryosu|模组剧本|MODシナリオ|모드 시나리오|Сценарій мода
+Опубликовать в Workshop|Publish to Workshop|Im Workshop veröffentlichen|Publier dans le Workshop|Publicar en Workshop|Publicar no Workshop|Opublikuj w Warsztacie|Atölye’de yayımla|发布至创意工坊|ワークショップに公開|창작마당에 게시|Опублікувати в Майстерні
+Обновить публикацию|Update Workshop item|Workshop-Beitrag aktualisieren|Mettre à jour la publication|Actualizar publicación|Atualizar item do Workshop|Zaktualizuj publikację|Atölye öğesini güncelle|更新创意工坊物品|ワークショップの公開内容を更新|창작마당 항목 업데이트|Оновити публікацію
+Проверить публикацию|Check Workshop publication|Workshop-Beitrag prüfen|Vérifier la publication|Comprobar publicación|Verificar publicação|Sprawdź publikację|Atölye yayınını denetle|检查发布状态|公開状況を確認|게시 상태 확인|Перевірити публікацію
+Публикация в Steam Workshop|Publish to Steam Workshop|Im Steam Workshop veröffentlichen|Publier dans le Workshop Steam|Publicar en Steam Workshop|Publicar no Steam Workshop|Publikacja w Warsztacie Steam|Steam Atölyesi’nde yayımla|发布至 Steam 创意工坊|Steamワークショップに公開|Steam 창작마당에 게시|Публікація в Майстерні Steam
+Steam не подтвердил список публикаций. Повторите проверку позже.|Steam could not verify your Workshop items. Try again later.|Steam konnte deine Workshop-Beiträge nicht prüfen. Versuche es später erneut.|Steam n’a pas pu vérifier vos publications. Réessayez plus tard.|Steam no pudo verificar tus publicaciones. Inténtalo más tarde.|O Steam não conseguiu verificar suas publicações. Tente novamente mais tarde.|Steam nie mógł zweryfikować publikacji. Spróbuj ponownie później.|Steam Atölye öğelerinizi doğrulayamadı. Daha sonra tekrar deneyin.|Steam 无法验证你的创意工坊物品。请稍后重试。|Steamでワークショップの公開内容を確認できませんでした。後でもう一度お試しください。|Steam이 창작마당 항목을 확인할 수 없습니다. 나중에 다시 시도하세요.|Steam не зміг перевірити ваші публікації. Спробуйте ще раз пізніше.
+В Steam найдено несколько подходящих публикаций. Откройте исходную папку мода со связью Workshop.|Steam found multiple matching items. Use the original mod folder with its Workshop link.|Steam hat mehrere passende Beiträge gefunden. Verwende den ursprünglichen Mod-Ordner mit der Workshop-Verknüpfung.|Steam a trouvé plusieurs publications correspondantes. Utilisez le dossier d’origine du mod qui contient le lien Workshop.|Steam ha encontrado varias publicaciones coincidentes. Usa la carpeta original del mod que contiene el enlace a Workshop.|O Steam encontrou várias publicações correspondentes. Use a pasta original do mod com o vínculo ao Workshop.|Steam znalazł kilka pasujących publikacji. Użyj oryginalnego folderu moda z powiązaniem z Warsztatem.|Steam birden fazla eşleşen öğe buldu. Atölye bağlantısının bulunduğu orijinal mod klasörünü kullanın.|Steam 找到多个匹配的物品。请使用保存了创意工坊关联的原始模组文件夹。|一致する公開アイテムが複数見つかりました。ワークショップとのリンクを保持している元のMODフォルダーを使用してください。|Steam에서 일치하는 항목을 여러 개 찾았습니다. 창작마당 연결 정보가 있는 원래 모드 폴더를 사용하세요.|Steam знайшов кілька відповідних публікацій. Скористайтеся початковою папкою мода зі зв’язком із Майстернею.
+Мод сценария недоступен или выключен.|The scenario mod is unavailable or disabled.|Der Szenario-Mod ist nicht verfügbar oder deaktiviert.|Le mod du scénario est indisponible ou désactivé.|El mod del escenario no está disponible o está desactivado.|O mod do cenário está indisponível ou desativado.|Mod scenariusza jest niedostępny lub wyłączony.|Senaryo modu kullanılamıyor veya devre dışı.|剧本模组不可用或已禁用。|シナリオのMODを利用できないか、無効になっています。|시나리오 모드를 사용할 수 없거나 비활성화되어 있습니다.|Мод сценарію недоступний або вимкнений.
+Папка мода недоступна.|The mod folder is unavailable.|Der Mod-Ordner ist nicht verfügbar.|Le dossier du mod est indisponible.|La carpeta del mod no está disponible.|A pasta do mod está indisponível.|Folder moda jest niedostępny.|Mod klasörü kullanılamıyor.|模组文件夹不可用。|MODフォルダーを利用できません。|모드 폴더를 사용할 수 없습니다.|Папка мода недоступна.
+Можно включить до 64 модов.|You can enable up to 64 mods.|Du kannst bis zu 64 Mods aktivieren.|Vous pouvez activer jusqu’à 64 mods.|Puedes activar hasta 64 mods.|É possível ativar até 64 mods.|Możesz włączyć do 64 modów.|En fazla 64 mod etkinleştirebilirsiniz.|最多可启用 64 个模组。|最大64個のMODを有効にできます。|최대 64개의 모드를 활성화할 수 있습니다.|Можна ввімкнути до 64 модів.
+Проверяем опубликованную версию…|Checking for an existing Workshop item…|Vorhandener Workshop-Beitrag wird gesucht…|Recherche d’une publication existante…|Buscando una publicación existente…|Buscando uma publicação existente…|Wyszukiwanie istniejącej publikacji…|Mevcut Atölye öğesi aranıyor…|正在检查已有的创意工坊物品…|既存のワークショップアイテムを確認中…|기존 창작마당 항목을 확인하는 중…|Шукаємо наявну публікацію…
+При обновлении можно оставить текущую обложку.|You can keep the current cover when updating.|Beim Aktualisieren kannst du das aktuelle Titelbild behalten.|Vous pouvez conserver l’image actuelle lors de la mise à jour.|Puedes conservar la portada actual al actualizar.|Você pode manter a capa atual ao atualizar.|Przy aktualizacji możesz zachować obecną okładkę.|Güncelleme sırasında mevcut kapağı koruyabilirsiniz.|更新时可保留当前封面。|更新時は現在のカバー画像をそのまま使えます。|업데이트할 때 현재 표지를 유지할 수 있습니다.|Під час оновлення можна залишити поточну обкладинку.
+Открыть страницу мода|Open Workshop page|Workshop-Seite öffnen|Ouvrir la page du mod|Abrir página del mod|Abrir página do mod|Otwórz stronę moda|Mod sayfasını aç|打开模组页面|MODのページを開く|모드 페이지 열기|Відкрити сторінку мода
+Название мода|Mod title|Mod-Titel|Titre du mod|Título del mod|Título do mod|Nazwa moda|Mod adı|模组名称|MODのタイトル|모드 제목|Назва мода
+Видимость|Visibility|Sichtbarkeit|Visibilité|Visibilidad|Visibilidade|Widoczność|Görünürlük|可见性|公開範囲|공개 범위|Видимість
+Только я|Private|Privat|Privé|Privado|Privado|Prywatny|Özel|私密|非公開|비공개|Лише я
+Только друзья|Friends only|Nur Freunde|Amis uniquement|Solo amigos|Apenas amigos|Tylko znajomi|Yalnızca arkadaşlar|仅好友|フレンドのみ|친구만|Лише друзі
+По ссылке|Unlisted|Nicht gelistet|Non répertorié|Oculto|Não listado|Niepubliczny|Liste dışı|不公开列出|リンクを知っている人のみ|링크가 있는 사용자만|За посиланням
+Для всех|Public|Öffentlich|Public|Público|Público|Publiczny|Herkese açık|公开|公開|공개|Для всіх
+Теги через запятую|Comma-separated tags|Kommagetrennte Tags|Tags séparés par des virgules|Etiquetas separadas por comas|Marcadores separados por vírgula|Tagi oddzielone przecinkami|Virgülle ayrılmış etiketler|标签以逗号分隔|タグはカンマ区切り|쉼표로 구분한 태그|Теги через кому
+Обложка PNG или JPG, меньше 1 МБ|PNG or JPG cover image, under 1 MB|Titelbild als PNG oder JPG unter 1 MB|Image PNG ou JPG de moins de 1 Mo|Portada PNG o JPG de menos de 1 MB|Capa PNG ou JPG com menos de 1 MB|Okładka PNG lub JPG poniżej 1 MB|1 MB altında PNG veya JPG kapak|小于 1 MB 的 PNG 或 JPG 封面|1 MB未満のPNGまたはJPGカバー画像|1MB 미만의 PNG 또는 JPG 표지|Обкладинка PNG або JPG, менше ніж 1 МБ
+Предпросмотр обложки|Cover preview|Vorschau des Titelbilds|Aperçu de l’image|Vista previa de la portada|Prévia da capa|Podgląd okładki|Kapak önizlemesi|封面预览|カバー画像のプレビュー|표지 미리 보기|Попередній перегляд обкладинки
+Что изменилось|Change notes|Änderungsnotizen|Notes de mise à jour|Notas de cambios|Notas da atualização|Opis zmian|Değişiklik notları|更新说明|変更内容|변경 사항|Що змінилося
+Опубликовать|Publish|Veröffentlichen|Publier|Publicar|Publicar|Opublikuj|Yayımla|发布|公開|게시|Опублікувати
+Открыть соглашение Steam|Open Steam agreement|Steam-Vereinbarung öffnen|Ouvrir l’accord Steam|Abrir el acuerdo de Steam|Abrir o acordo do Steam|Otwórz umowę Steam|Steam sözleşmesini aç|打开 Steam 协议|Steam利用規約を開く|Steam 약관 열기|Відкрити угоду Steam
+Выберите обложку для первой публикации.|Choose a cover image for the first upload.|Wähle ein Titelbild für die erste Veröffentlichung.|Choisissez une image pour la première publication.|Elige una portada para la primera publicación.|Escolha uma capa para a primeira publicação.|Wybierz okładkę dla pierwszej publikacji.|İlk yükleme için bir kapak seçin.|首次发布请选择封面。|初回公開用のカバー画像を選んでください。|첫 게시에 사용할 표지를 선택하세요.|Виберіть обкладинку для першої публікації.
+Изменения опубликованы в Steam Workshop.|Changes published to Steam Workshop.|Änderungen wurden im Steam Workshop veröffentlicht.|Modifications publiées dans le Workshop Steam.|Cambios publicados en Steam Workshop.|Alterações publicadas no Steam Workshop.|Zmiany opublikowano w Warsztacie Steam.|Değişiklikler Steam Atölyesi’nde yayımlandı.|更改已发布到 Steam 创意工坊。|変更をSteamワークショップに公開しました。|변경 사항을 Steam 창작마당에 게시했습니다.|Зміни опубліковано в Майстерні Steam.
+Примите соглашение Steam Workshop и повторите публикацию.|Accept the Steam Workshop agreement and submit again.|Akzeptiere die Steam-Workshop-Vereinbarung und veröffentliche erneut.|Acceptez l’accord du Workshop Steam et renvoyez la publication.|Acepta el acuerdo de Steam Workshop y vuelve a publicar.|Aceite o acordo do Steam Workshop e publique novamente.|Zaakceptuj umowę Warsztatu Steam i ponów publikację.|Steam Atölyesi sözleşmesini kabul edip tekrar yayımlayın.|请接受 Steam 创意工坊协议，然后重新发布。|Steamワークショップの利用規約に同意して、もう一度公開してください。|Steam 창작마당 약관에 동의한 뒤 다시 게시하세요.|Прийміть угоду Майстерні Steam і повторіть публікацію.
+Модель не удалось загрузить.|Could not load the model.|Das Modell konnte nicht geladen werden.|Impossible de charger le modèle.|No se pudo cargar el modelo.|Não foi possível carregar o modelo.|Nie udało się wczytać modelu.|Model yüklenemedi.|无法加载模型。|モデルを読み込めませんでした。|모델을 불러올 수 없습니다.|Не вдалося завантажити модель.
+Не удалось открыть.|Could not open.|Konnte nicht geöffnet werden.|Impossible d’ouvrir.|No se pudo abrir.|Não foi possível abrir.|Nie udało się otworzyć.|Açılamadı.|无法打开。|開けませんでした。|열 수 없습니다.|Не вдалося відкрити.
 `.trim();
+
+globalThis.balticEnglishOverrides={
+ 'Туман войны':'Fog of war',
+ 'Мод сценария недоступен или выключен.':'The scenario mod is unavailable or disabled.',
+ 'Сохранённый сценарий несовместим с картой.':'The saved scenario is incompatible with this map.',
+ 'Достижения доступны в стандартных сценариях со стандартными правилами.':'Achievements are available in standard scenarios with standard rules.',
+ 'Проверьте правила, сценарии и формат файлов мода.':'Check the mod rules, scenarios, and file formats.',
+ 'Неверный формат текстуры или звука.':'Invalid texture or audio format.',
+ 'Файл текстуры или звука недоступен либо превышает лимит.':'The texture or audio file is missing or exceeds its size limit.',
+ 'Правила игры':'Game rules',
+ 'Сценарий мода':'Mod scenario',
+ "Опубликовать в Workshop":"Publish to Workshop",
+ "Публикация в Steam Workshop":"Publish to Steam Workshop",
+ "Название мода":"Mod title",
+ "Видимость":"Visibility",
+ "Только я":"Private",
+ "Только друзья":"Friends only",
+ "По ссылке":"Unlisted",
+ "Для всех":"Public",
+ "Теги через запятую":"Comma-separated tags",
+ "Обложка PNG или JPG, меньше 1 МБ":"PNG or JPG cover image, under 1 MB",
+ "Предпросмотр обложки":"Cover preview",
+ "Что изменилось":"Change notes",
+ "Опубликовать":"Publish",
+ "Обновить публикацию":"Update Workshop item",
+ "Открыть страницу мода":"Open Workshop page",
+ "Открыть соглашение Steam":"Open Steam agreement",
+ "Steam Workshop недоступен. Запустите игру с её App ID в Steam.":"Steam Workshop is unavailable. Launch the game with its Steam App ID.",
+ "Повреждён файл связи с опубликованным модом.":"The local Workshop publishing record is invalid.",
+ "Выберите обложку для первой публикации.":"Choose a cover image for the first upload.",
+ "Обложка должна быть меньше 1 МБ.":"The cover image must be under 1 MB.",
+ "Выберите корректное изображение PNG или JPG.":"Choose a valid PNG or JPG image.",
+ "Проверьте длину названия, описания и списка изменений.":"Check the length of the title, description, and change notes.",
+ "Укажите до десяти коротких тегов латиницей через запятую.":"Enter up to ten short tags in Latin characters, separated by commas.",
+ "Steam ещё не вернул ID. Подождите и заново откройте форму перед повтором.":"Steam has yet to return an item ID. Wait and reopen the form before trying again.",
+ "Steam не подтвердил загрузку вовремя. Проверьте страницу мода перед повтором.":"Steam did not confirm the upload in time. Check the Workshop page before trying again.",
+ "Steam прервал загрузку.":"Steam interrupted the upload.",
+ "Уже идёт другая публикация.":"Another upload is in progress.",
+ "Steam отклонил параметры публикации. Проверьте настройки Workshop и квоту Steam Cloud.":"Steam rejected the upload settings. Check the Workshop configuration and Steam Cloud quota.",
+ "Проверяем файлы мода…":"Checking mod files…",
+ "Создаём страницу в Steam…":"Creating a Steam Workshop page…",
+ "Steam готовит файлы…":"Steam is preparing the files…",
+ "Загружаем файлы мода…":"Uploading mod files…",
+ "Загружаем обложку…":"Uploading cover image…",
+ "Steam применяет изменения…":"Steam is applying your changes…",
+ "Проверяем опубликованную версию…":"Checking for an existing Workshop item…",
+ "При обновлении можно оставить текущую обложку.":"You can keep the existing cover image for this update.",
+ "Примите соглашение Steam Workshop и повторите публикацию.":"Accept the Steam Workshop agreement and submit again.",
+ "Изменения опубликованы в Steam Workshop.":"Changes published to Steam Workshop.",
+ 'Продолжить сохранённую партию':'Continue Saved Game',
+ 'Сохранить партию':'Save Game',
+ 'Сохраняем партию…':'Saving game…',
+ 'Партия сохранена · Steam Cloud синхронизирует её после выхода':'Game saved. Steam Cloud syncs it after you exit.',
+ 'Активная партия сохранится перед выходом в меню.':'The active game will be saved before returning to the main menu.',
+ 'Партия сохранена на этом устройстве':'Game saved on this device',
+ 'Не удалось сохранить партию':'Could not save the game',
+ 'Сохранённая партия недоступна':'Saved game is unavailable',
+ 'Неизвестная держава':'Unknown realm',
+ 'Неизвестный город':'Unknown town',
+ 'Группа {0} сохранена':'Control group {0} saved',
+ 'Группа {0} больше недоступна':'Control group {0} is no longer available',
+ 'Выберите свои объекты для группы':'Select your units or holdings to assign a control group',
+ 'Мощь держав':'Realm Power',
+ '{0} · вы':'{0} · You',
+ '{0} мест жилья':'{0} housing slots',
+ '{0} рабочих мест':'{0} jobs',
+ 'Бой у моста · {0}':'Battle at the Bridge · {0}',
+ 'Западный Буг':'Western Bug',
+ 'Ввести эмбарго · {0}':'Impose Embargo · {0}',
+ 'Станислав Жолкевский':'Stanisław Żółkiewski',
+ 'Военный':'Military',
+ 'Торговый':'Mercantile',
+ 'Барон Плоцкий':'Baron of Płock',
+ 'Барон Люблинский':'Baron of Lublin',
+ 'Плоцкий':'of Płock',
+ 'Люблинский':'of Lublin',
+ 'Лен':'Fief',
+ 'Титул «{0}»':'Rank: {0}',
+ 'земли {0}':'Lands: {0}',
+ 'гарнизоны {0}':'Garrison: {0}',
+ 'дружина {0}':'Retinue: {0}',
+ 'налоги {0}':'Taxes: {0}',
+ 'Защита от междоусобиц':'Protected from feuds',
+ 'ещё {0}':'{0} remaining',
+ 'до титула «{0}»':'For promotion to {0}',
+ 'столица {0} / {1} ур.':'Capital level {0} / {1}',
+ 'зл.':'gold',
+ '{0} зл.':'{0} gold',
+ 'мастерская':'Workshop',
+ 'Ткани':'Cloth',
+ 'Торговая выручка в минуту':'Trade revenue per minute',
+ 'Золото в казне · порог 51%':'Treasury gold · 51% threshold',
+ 'Доход за 30 дней · порог 51%':'30-day income · 51% threshold',
+ 'У остальных держав · казна {0} зл. · доход за 30 дней {1} зл.':'Other realms · Treasury: {0} gold · 30-day income: {1} gold',
+ 'казна {0} зл. · доход за 30 дней {1} зл. · рынки {2}':'Treasury: {0} gold · 30-day income: {1} gold · Markets: {2}',
+ 'союзы {0} · уровень столицы {1} · стабильность {2}':'Alliances: {0} · Capital level: {1} · Stability: {2}',
+ 'Союзы старше {0}':'Alliances older than {0}',
+ 'Ожидаем выполнения условий':'Requirements pending',
+ 'Соберите 51% от общей казны остальных держав и получайте 51% от суммы их положительных доходов. Доход за 30 игровых дней учитывает налоги, торговлю и текущие расходы. Эмбарго временно закрывает взаимную торговлю.':'Amass 51% of the other realms’ combined treasury and earn 51% of their combined positive income. Income over 30 game days includes taxes, trade and expenses. An embargo temporarily suspends trade between the two realms.',
+ 'Заключайте союзы с соседними державами, развивайте столицу и держите её вне осады. Региональные союзы ботов направлены против общего соседа.':'Form alliances with neighboring realms, develop your capital and keep it out of siege. AI realms form regional alliances against a shared neighbor.'
+};

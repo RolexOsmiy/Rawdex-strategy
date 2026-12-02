@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).ProviderPath
 $target = 'x86_64-pc-windows-msvc'
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
-$targetDir = Join-Path $tempRoot ('baltic-roads-build-' + [guid]::NewGuid().ToString('N'))
+$targetDir = Join-Path $tempRoot ('duchies-and-crowns-build-' + [guid]::NewGuid().ToString('N'))
 
 if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
     throw 'Node.js with npm is required. See README.md.'
@@ -33,7 +33,7 @@ $originalTargetDir = $env:CARGO_TARGET_DIR
 Push-Location -LiteralPath $project
 try {
     $config = Get-Content -LiteralPath 'src-tauri\tauri.conf.json' -Raw -Encoding UTF8 | ConvertFrom-Json
-    $artifactName = 'Baltic-Roads-Tauri-' + $config.version + '-x64'
+    $artifactName = 'Duchies-And-Crowns-' + $config.version + '-x64'
 
     Write-Host '[1/3] Installing Node dependencies from package-lock.json'
     & npm.cmd ci
@@ -46,24 +46,27 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Tauri build failed with exit code $LASTEXITCODE." }
 
     $release = Join-Path $targetDir "$target\release"
-    $portable = Join-Path $release 'baltic-roads.exe'
+    $portable = Join-Path $release 'duchies-and-crowns.exe'
     $steamRuntime = Join-Path $release 'steam_api64.dll'
     $installer = Join-Path $release ('bundle\nsis\' + $config.productName + '_' + $config.version + '_x64-setup.exe')
+    $exampleMod = Join-Path $project 'examples\mods\timber-farm'
     foreach ($file in $portable, $steamRuntime, $installer) {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing artifact: $file" }
     }
+    if (-not (Test-Path -LiteralPath $exampleMod -PathType Container)) { throw "Missing example mod: $exampleMod" }
 
-    Write-Host '[3/3] Copying the game and installer to builds'
-    $output = Join-Path $project 'builds'
+    Write-Host '[3/3] Packaging the Windows release'
+    $output = Join-Path (Join-Path $project 'builds') $artifactName
     New-Item -ItemType Directory -Path $output -Force | Out-Null
+    $mods = Join-Path $output 'mods'
+    New-Item -ItemType Directory -Path $mods -Force | Out-Null
+    $bundledMod = Join-Path $mods 'timber-farm'
+    if (-not (Test-Path -LiteralPath $bundledMod)) {
+        Copy-Item -LiteralPath $exampleMod -Destination $bundledMod -Recurse
+    }
     Copy-Item -LiteralPath $portable -Destination (Join-Path $output "$artifactName.exe") -Force
     Copy-Item -LiteralPath $steamRuntime -Destination (Join-Path $output 'steam_api64.dll') -Force
     Copy-Item -LiteralPath $installer -Destination (Join-Path $output "$artifactName-Setup.exe") -Force
-    @"
-@echo off
-cd /d "%~dp0"
-start "" "%~dp0$artifactName.exe" --steam-test
-"@ | Set-Content -LiteralPath (Join-Path $output "$artifactName-Steam-Test.cmd") -Encoding Ascii
     Write-Host "Ready: $output"
 } finally {
     $env:CARGO_TARGET_DIR = $originalTargetDir

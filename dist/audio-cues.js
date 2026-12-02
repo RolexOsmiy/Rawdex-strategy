@@ -56,18 +56,20 @@ function createGameAudio(button){
  };
  settings.onChange(sync);sync(current);
  function sampleFor(kind){
-  if(!samples.has(kind)){
-   const promise=fetch('audio/'+kind+'.mp3').then(response=>{
+  const original='audio/'+kind+'.mp3',replacement=globalThis.gameMods?.audio(kind),key=replacement??kind;
+  if(!samples.has(key)){
+   const request=url=>fetch(url).then(response=>{
     if(!response.ok)throw Error('HTTP '+response.status);
     return response.arrayBuffer();
-   }).then(bytes=>audio.decodeAudioData(bytes)).catch(error=>{
-    samples.delete(kind);
+   }).then(bytes=>audio.decodeAudioData(bytes));
+   const promise=(replacement?request(replacement).catch(()=>request(original)):request(original)).catch(error=>{
+    samples.delete(key);
     console.warn('Не удалось загрузить звук '+kind,error);
     return null;
    });
-   samples.set(kind,promise);
+   samples.set(key,promise);
   }
-  return samples.get(kind);
+  return samples.get(key);
  }
  function fadeOut(voice,now){
   voice.gain.gain.cancelScheduledValues(now);

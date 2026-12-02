@@ -1,5 +1,7 @@
 'use strict';
+const campaignRule=globalThis.campaignModRule??((key,fallback)=>fallback);
 const TYPES={city:{name:'Город',icon:'♜',cost:100},grain:{name:'Ферма',icon:'♧',cost:60,unit:'зерна'},wood:{name:'Лесопилка',icon:'♣',cost:60,unit:'древесины'},iron:{name:'Рудник',icon:'◆',cost:60,unit:'железа'},cloth:{name:'Ткацкая',icon:'▦',cost:60,unit:'тканей'},port:{name:'Порт',icon:'⚓',cost:90}};
+for(const [type,building] of Object.entries(TYPES))building.cost=campaignRule('cost.'+type,building.cost);
 const GAME_MAP=typeof MAP_SCENARIO==='undefined'?null:MAP_SCENARIO;
 const [WORLD_WIDTH,WORLD_HEIGHT]=GAME_MAP?.world||[1100,710];
 const LAND_BAND_HEIGHT=8;
@@ -33,7 +35,7 @@ const LAND_NAMES={field:'Равнина',forest:'Лес',mountain:'Горы'};
 function terrainFeatures(x,z){const forest=Math.sin(x*.009+Math.sin(z*.012)*1.6)+Math.cos(z*.014-x*.008)+.35*Math.sin(x*.027+z*.023),belt=GAME_MAP?GAME_MAP.ridges.reduce((height,[rx,rz,radius,peak])=>Math.max(height,peak/75*Math.exp(-((x-rx)**2+(z-rz)**2)/radius**2)),0):Math.exp(-Math.pow((z-590)/105,2)),ridge=.5+.5*Math.cos(x*.022+Math.sin(z*.012)*1.1),peaks=Math.pow(Math.max(0,Math.cos(x*.04+z*.018)*Math.cos(z*.029-x*.008)),2),hills=(Math.sin(x*.014+z*.006)+Math.cos(z*.019-x*.004)+2)/4;return {forest,belt,ridge,peaks,hills}}
 function terrainHeight(x,z){const f=terrainFeatures(x,z);return 3+f.hills*8+f.belt*(14+f.ridge*34+f.peaks*33)}
 function terrainAt(x,z){const f=terrainFeatures(x,z);if(f.belt*(7+f.ridge*14+f.peaks*16)>13)return 'mountain';return f.forest<-.35?'forest':'field'}
-function productivity(type,terrain){const m={grain:{field:1.1,forest:.7,mountain:.5},wood:{field:.8,forest:1.3,mountain:.7},iron:{field:.8,forest:.9,mountain:1.4},cloth:{field:1,forest:1,mountain:.9}};return m[type]?{multiplier:m[type][terrain],rate:Math.round(10*m[type][terrain])}:null}
+function productivity(type,terrain){const m={grain:{field:1.1,forest:.7,mountain:.5},wood:{field:.8,forest:1.3,mountain:.7},iron:{field:.8,forest:.9,mountain:1.4},cloth:{field:1,forest:1,mountain:.9}};if(!m[type])return null;const rate=campaignRule('production.'+type+'.'+terrain,Math.round(10*m[type][terrain]));return {multiplier:rate===Math.round(10*m[type][terrain])?m[type][terrain]:rate/10,rate}}
 function inRing(x,z,p){let hit=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const a=p[i],b=p[j];if((a[1]>z)!=(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])hit=!hit}return hit}
 // The basemap distinguishes the Baltic from unplayable neighboring land.
 const BALTIC=[[0,0],[800,0],[800,50],[640,50],[620,45],[595,50],[565,50],[535,55],[510,55],[490,55],[485,115],[478,155],[460,165],[430,168],[400,170],[375,165],[355,160],[345,190],[340,225],[330,255],[305,280],[265,290],[230,290],[190,290],[150,285],[120,265],[0,265]];
@@ -86,7 +88,6 @@ function regionGrid(regions){
  return grid;
 }
 function regionAt(regions,x,z){
- if(!GAME_MAP)return regions.find(r=>insideRegion(r,x,z))||null;
  const key=Math.floor(x/REGION_GRID_STEP)+','+Math.floor(z/REGION_GRID_STEP);
  return regionGrid(regions).get(key)?.find(r=>insideRegion(r,x,z))||null;
 }
@@ -189,7 +190,7 @@ function build(state,type,x,z,project=null,owner='you'){
   if(project||ledger.gold<check.cost)return {ok:false,reason:'Недостаточно золота',r:check.r,slot:check.slot};
   ledger.gold-=check.cost;
  }else check.cost=project.cost;
- const b={type,x:check.slot.x,z:check.slot.z,slotId:check.slot.id,scale:check.slot.scale,level:1,terrain:check.terrain,product:check.product,population:type==='city'?0:undefined,produced:0,dispatchClock:0};check.r.buildings.push(b);if((b.product||b.type==='port')&&state.economy){let cap=state.regions.find(r=>r.id===realmCapitalId(state,owner)),city=cap?.buildings.find(x=>x.capital);b.route=state.attachRoute?state.attachRoute(check.r,b):(cap===check.r&&city?routeWithin(check.r,b,city):null)}return {...check,building:b}}
+ const b={type,x:check.slot.x,z:check.slot.z,slotId:check.slot.id,scale:check.slot.scale,level:1,terrain:check.terrain,product:check.product,population:type==='city'?0:undefined,produced:0,dispatchClock:0};check.r.buildings.push(b);if((b.product||b.type==='port')&&state.economy){let cap=state.regions.find(r=>r.id===realmCapitalId(state,owner)),city=cap?.buildings.find(x=>x.capital);b.route=state.attachRoute?state.attachRoute(check.r,b):(cap===check.r&&city?routeWithin(check.r,b,city):null)}state.achievementEvents?.build(check.r,b);return {...check,building:b}}
 function demolishBuilding(state,region,building,owner='you'){
  const index=region?.buildings.indexOf(building)??-1;
  if(!state.started||region?.owner!==owner||index<0)return {ok:false,reason:'Можно сносить свои постройки'};
@@ -219,7 +220,7 @@ const STORE_COST={gold:120,wood:24},STORE_MAX_LEVEL=3,STORE_SHARE=.15,SUPPLY_PRI
 function storeBonus(region){return (region.store?.level||0)*STORE_SHARE+(region.supplyPriority?SUPPLY_PRIORITY_SHARE:0)}
 function localGrainShare(region){return duchySeat(region)?.capital?1:region.vassalId!=null?VASSAL_SHARE:Math.min(.75,LOCAL_GRAIN_SHARE+storeBonus(region));}
 function buildingJobs(building){
- return Math.round((BASE_JOBS[building.type]||0)*(1+.5*((building.level||1)-1)));
+ return Math.round((campaignRule('jobs.'+building.type,BASE_JOBS[building.type])||0)*(1+.5*((building.level||1)-1)));
 }
 function regionalPopulation(region){
  return (region?.buildings||[]).reduce((sum,b)=>sum+(b.type==='city'?(b.population||0):0),0);
@@ -281,7 +282,7 @@ function upgradeCheck(state,r,b,purse=state,owner='you'){
  if(ledger.gold<cost)return {ok:false,cost,...details,reason:'Не хватает '+costShortfalls(ledger.gold,null,cost).join(' · ')};
  return {ok:true,cost,...details,level};
 }
-function upgradeBuilding(state,r,b,purse=state,owner='you'){let check=upgradeCheck(state,r,b,purse,owner);if(!check.ok)return check;factionLedger(state,owner,purse).gold-=check.cost;b.level=check.level+1;if(b.product){b.baseRate=check.base;b.product={...b.product,rate:check.nextRate}}return {...check,building:b}}
+function upgradeBuilding(state,r,b,purse=state,owner='you'){let check=upgradeCheck(state,r,b,purse,owner);if(!check.ok)return check;factionLedger(state,owner,purse).gold-=check.cost;b.level=check.level+1;if(b.product){b.baseRate=check.base;b.product={...b.product,rate:check.nextRate}}state.achievementEvents?.build(r,b,true);return {...check,building:b}}
 
 const COUNCIL_BUILD_SECONDS={city:32,port:40,grain:18,wood:22,iron:26,cloth:22};
 const COUNCIL_QUEUE_LIMIT=24;
@@ -956,8 +957,8 @@ function flushCouncilReports(state){
    regionId,city:state.regions.find(r=>r.id===regionId)?.city,
    text:kind==='recruits'?'Набрано '+amount+' солдат':label+(amount>1?' ×'+amount:'')
   }));
-  const year=Math.floor(month/12),index=month%12;
-  const title=globalThis.gameI18n?.month(year,index)??(COUNCIL_REPORT_MONTHS[index]+' '+year+' г.');
+ const year=Math.floor(month/12),index=month-year*12;
+ const title=globalThis.gameI18n?.month(year,index)??(COUNCIL_REPORT_MONTHS[index]+' '+campaignYearText(year));
   const body=entries.slice(0,2).map(entry=>entry.city+' · '+entry.text).join(' • ')+
    (entries.length>2?' · ещё '+(entries.length-2):'');
   pushNotification(state,{kind:'council',title:'Отчёт Совета · '+title,body,regionId:entries[0].regionId,report:{title,entries}});
@@ -968,13 +969,19 @@ function pushNotification(state,event){state.notifications??=[];let note={id:sta
 function markNotification(state,id){let note=(state.notifications||[]).find(n=>n.id===id);if(note)note.read=true;return !!note}
 // Single-player prototype economy. Goods are paid into capital only on arrival.
 const GOODS=['grain','wood','iron','cloth'], MIN_TRADE_CARGO=10, DISPATCH_SECONDS=8, TRADE_RESERVE={grain:18,wood:8,iron:6,cloth:6}, TRADE_PRICE={grain:3,wood:6,iron:7,cloth:6};
-const SECONDS_PER_GAME_DAY=2, GAME_EPOCH=Date.UTC(1619,0,1), DAY_MS=86400000;
+for(const good of GOODS)TRADE_PRICE[good]=campaignRule('trade.'+good,TRADE_PRICE[good]);
+const SECONDS_PER_GAME_DAY=2, DAY_MS=86400000;
 const COUNCIL_DUTY_INTERVAL=10*SECONDS_PER_GAME_DAY;
-function gameDate(seconds){let days=Math.floor(Math.max(0,seconds||0)/SECONDS_PER_GAME_DAY),date=new Date(GAME_EPOCH+days*DAY_MS);return {day:date.getUTCDate(),month:date.getUTCMonth(),year:date.getUTCFullYear()}}
+function gameDate(seconds){
+ const days=Math.floor(Math.max(0,seconds||0)/SECONDS_PER_GAME_DAY);
+ const date=new Date(globalThis.CAMPAIGN_EPOCH+days*DAY_MS);
+ return {day:date.getUTCDate(),month:date.getUTCMonth(),year:date.getUTCFullYear()};
+}
+function campaignYearText(year){return year<=0?(1-year)+' г. до н. э.':year+' г.'}
 // Campaign progress uses delivered cargo, current ownership and active treaties.
 const CAMPAIGN_PATHS = ['trade','military','diplomacy'];
 const CAMPAIGN_TRADE_WINDOW=240, CAMPAIGN_MARKET_WINDOW=90;
-const CAMPAIGN_MONTH=30*SECONDS_PER_GAME_DAY, ECONOMIC_SHARE=.51;
+const CAMPAIGN_MONTH=30*SECONDS_PER_GAME_DAY, ECONOMIC_SHARE=campaignRule('victory.economicShare',.51);
 const EMBARGO_DURATION=60, EMBARGO_COOLDOWN=300;
 const ENVOY_COST=35, ENVOY_DELAY=45, ALLIANCE_TRUST=60, HARBOR_CHARTER_COST=60;
 
@@ -985,13 +992,14 @@ function initializeCampaign(state,map){
  const startingCapitals=new Map([[state.capitalId,'you'],...founders.map(([owner,faction])=>[faction.regionId,owner])]
   .filter(([id])=>id!=null));
  const mediterranean=map==='mediterranean';
- const partners=Math.min(3,rivals),marketScale=.22+.26*partners;
- const baseIncome=mediterranean?270:220;
+ const partners=Math.min(campaignRule('victory.partners',3),rivals),marketScale=.22+.26*partners;
+ const baseIncome=campaignRule('victory.baseIncome',mediterranean?270:220);
  state.campaign={
   rules:{partners,baseIncome,
-   turnover:Math.round((mediterranean?3900:3000)*marketScale),repeatSales:2,
-   stability:72,
-   allies:rivals>=3?2:1,tradeHold:180,tradeGrace:30,diplomaticHold:195,allianceAge:60,diplomaticCapitalLevel:2,minTime:180},
+   turnover:campaignRule('victory.turnover',Math.round((mediterranean?3900:3000)*marketScale)),repeatSales:2,
+   stability:campaignRule('victory.stability',72),
+   allies:campaignRule('victory.allies',rivals>=3?2:1),tradeHold:campaignRule('victory.tradeHold',180),tradeGrace:30,
+   diplomaticHold:campaignRule('victory.diplomaticHold',195),allianceAge:60,diplomaticCapitalLevel:2,minTime:campaignRule('victory.minTime',180)},
   startingCapitals,
   trades:new Map(), turnover:new Map(), relations:new Map(), embassies:new Map(), pacts:new Map(),
   holds:new Map(), progress:new Map(), monthlyIncome:new Map(), embargoes:new Map(), counterEmbargoes:new Map(),
@@ -1226,6 +1234,7 @@ function formCampaignAlliance(state,a,b,against=null){
  const check=campaignAllianceCheck(state,a,b,against);
  if(!check.ok)return check;
  state.campaign.pacts.set(warKey(a,b),{a,b,against,since:state.economy.seconds});
+ state.achievementEvents?.alliance(a,b);
  state.onCampaignPact?.(a,b,against);
  return {ok:true};
 }
@@ -1375,7 +1384,7 @@ function updateCampaign(state,dt,captureId=null){
  }
 }
 
-function initializeEconomy(state,region){state.domainPriority=[];state.domainWarning=0;state.council=createRealmCouncil(region.id);state.vassals=new Map();state.vassalFeuds=new Map();state.nextVassalId=0;state.capitalId=region.id;state.realmRank='duchy';state.garrisons={};state.recruitments=[];state.nextRecruitmentId=0;state.armyMoves=[];state.fieldArmies=[];state.warships=[];state.wars={};state.warRecords={};state.peaceTreaties={};state.transit={};state.battlePairs=[];state.sieges=new Map();state.notifications=[];state.nextNotificationId=0;state.defeated=false;state.economy={stocks:{grain:24,wood:10,iron:8,cloth:8,equipment:0},industryReserve:0,equipmentReserve:0,shipments:[],seconds:0,tradeClock:0,tradeEarned:0,tradeSpent:0,tradeStats:{land:{count:0,revenue:0},sea:{count:0,revenue:0},ports:{}},regionDeliveries:{},exportPolicy:{wood:'trade',iron:'trade',cloth:'trade'},events:[],grainFlow:[],roadTraffic:new Map(),grainPolicy:'growth',growthRate:.012,actualGrowthRate:.012};region.control=100;region.mood=20;let capital=region.buildings.find(b=>b.capital);if(capital)capital.population=1000}
+function initializeEconomy(state,region){state.domainPriority=[];state.domainWarning=0;state.council=createRealmCouncil(region.id);state.vassals=new Map();state.vassalFeuds=new Map();state.nextVassalId=0;state.capitalId=region.id;state.realmRank='duchy';state.garrisons={};state.recruitments=[];state.nextRecruitmentId=0;state.armyMoves=[];state.fieldArmies=[];state.warships=[];state.wars={};state.warRecords={};state.peaceTreaties={};state.transit={};state.battlePairs=[];state.sieges=new Map();state.notifications=[];state.nextNotificationId=0;state.defeated=false;state.economy={stocks:{grain:24,wood:10,iron:8,cloth:8,equipment:0},industryReserve:0,equipmentReserve:0,shipments:[],seconds:0,tradeClock:0,tradeEarned:0,tradeSpent:0,tradeStats:{land:{count:0,revenue:0},sea:{count:0,revenue:0},ports:{}},regionDeliveries:{},exportPolicy:{wood:'trade',iron:'trade',cloth:'trade'},events:[],grainFlow:[],roadTraffic:new Map(),grainPolicy:'growth',growthRate:.012,actualGrowthRate:.012};region.control=100;region.mood=20;let capital=region.buildings.find(b=>b.capital);if(capital)capital.population=campaignRule('start.population',1000)}
 function distance(a,b){return Math.hypot(a.x-b.x,a.z-b.z)}
 function segmentWithin(r,a,b){let d=distance(a,b),steps=Math.max(1,Math.ceil(d/1.2));for(let i=0;i<=steps;i++){let t=i/steps;if(!insideRegion(r,a.x+(b.x-a.x)*t,a.z+(b.z-a.z)*t))return false}return true}
 function routeWithin(r,from,to,allowsSegment=segmentWithin){
@@ -1500,7 +1509,7 @@ function realmRanks(state){
  const total=state.regions.length;
  if(!realmRankCatalogs.has(total)){
   const scale=realmMapScale(state);
-  const capacities=REALM_RANKS.map(rank=>Math.max(1,Math.min(total,Math.round(rank.capacity*scale))));
+  const capacities=REALM_RANKS.map(rank=>Math.max(1,Math.min(total,Math.round(campaignRule('domain.'+rank.id,rank.capacity)*scale))));
   realmRankCatalogs.set(total,REALM_RANKS.map((rank,i)=>({...rank,capacity:capacities[i],requiredLands:capacities[i-1]})));
  }
  return realmRankCatalogs.get(total);
@@ -1869,7 +1878,7 @@ function resolveRebellions(state){
   state.onRebellion?.({kind:'end',region,owner:f.rebelAgainst,rebel:id});
  }
 }
-const TAX_PER_1000=40;
+const TAX_PER_1000=campaignRule('economy.tax',40);
 function duchyTax(state,region){
  if(region.awaitingAdministration)return 0;
  const support=advisorIsWorking(state,'steward',region);
@@ -2003,7 +2012,7 @@ const GRAIN_FLOW_WINDOW=30,BASE_GROWTH=.01,LOCAL_HARVEST_GROWTH=.003,GRAIN_SPOIL
 // Frontier catch-up: settlements below this population grow noticeably faster
 // (with a floor on the jobs factor), so new territories can reach a workable
 // population — enough to raise troops — instead of stalling at a few hundred.
-const FRONTIER_POP=1000,FRONTIER_JOB_FLOOR=.6,CITY_GROWTH_MULT=30;
+const FRONTIER_POP=1000,FRONTIER_JOB_FLOOR=.6,CITY_GROWTH_MULT=30*campaignRule('economy.growth',1);
 function recordGrainFlow(state,amount,regionId=state.capitalId){
  const e=state.economy;
  if(!e||!Number.isFinite(amount)||!amount)return;
@@ -2447,7 +2456,7 @@ function tradeFleetAvailable(state,offer,owner='you',vassal=null,fleet=tradeFlee
 function returnMerchantHome(state,ship){const owner=shipmentOwner(ship);let path=(ship.path||[]).slice().reverse(),total=routeLength(path),sea=ship.mode==='sea'&&Number.isFinite(ship.seaStart)&&Number.isFinite(ship.seaEnd),oldStart=ship.seaStart,oldEnd=ship.seaEnd;if(sea)markSeaLeg(path,Math.max(0,total-oldEnd),Math.max(0,total-oldStart));Object.assign(ship,{kind:'tradeReturn',owner,path,elapsed:0,duration:journeyDuration(path),seaStart:sea?Math.max(0,total-oldEnd):null,seaEnd:sea?Math.max(0,total-oldStart):null,amount:0,cargo:null,value:0,returnCapitalId:merchantHomeId(state,ship)});state.planMerchantReturn?.(ship);return ship}
 // First military step: station a paid garrison recruited from real local residents.
 const RECRUIT_QUEUE_LIMIT=5;
-const RECRUIT_BATCH=100,RECRUIT_IRON=6,RECRUIT_CLOTH=4,RECRUIT_GOLD=50,GARRISON_UPKEEP=.02;
+const RECRUIT_BATCH=100,RECRUIT_IRON=campaignRule('military.recruitIron',6),RECRUIT_CLOTH=campaignRule('military.recruitCloth',4),RECRUIT_GOLD=campaignRule('military.recruitGold',50),GARRISON_UPKEEP=campaignRule('military.upkeep',.02);
 function armyTroops(state,owner='you'){return Object.values(state.garrisons||{}).filter(g=>g.owner===owner).reduce((n,g)=>n+g.troops,0)+(state.armyMoves||[]).filter(g=>g.owner===owner).reduce((n,g)=>n+g.troops,0)+(state.fieldArmies||[]).filter(g=>g.owner===owner).reduce((n,g)=>n+g.troops,0)}
 function garrisonGrainNeed(state,owner='you'){return armyTroops(state,owner)*.005}
 function garrisonUpkeep(state,owner='you',guards=null){
@@ -2613,7 +2622,10 @@ function cancelRecruitment(state,region,id,owner='you'){
 function finishRecruitment(state,region,order){
  if(order.owner==='you'&&order.councilTask)recordCouncilResult(state,region.id,'recruits','',order.troops);
  const army=reinforceGeneral(state,order.owner,order.generalSlot??1,order.troops,order.vassalId??null);
- if(army)state.onRecruitmentFinished?.({region,order,army});
+ if(army){
+  state.achievementEvents?.recruit(order);
+  state.onRecruitmentFinished?.({region,order,army});
+ }
  else restoreRecruitPopulation(region,order);
 }
 function stepRecruitment(state,dt){
@@ -3112,6 +3124,7 @@ function declareWar(state,other,attacker='you',defensive=false){
  (state.warRecords??={})[key]=createWarRecord(state,attacker,other);
  state.campaign?.pacts.delete(key);
  if(state.transit){delete state.transit[attacker+'>'+other];delete state.transit[other+'>'+attacker]}
+ state.achievementEvents?.war(attacker,defensive);
  state.onWarDeclared?.({attacker,defender:other,defensive});
  // A defensive call is direct and never recursively summons a second alliance.
  for(const ally of defenders){
@@ -3204,6 +3217,7 @@ function settleWar(state,other,owner='you',kind='white',reparations=false){
   }
  }
  state._raidTick=null;
+ state.achievementEvents?.peace(owner,other);
  state.onPeaceSigned?.(treaty);
  return {ok:true,treaty};
 }
@@ -3285,11 +3299,11 @@ function stepAutoGarrison(state){
 function stepBattles(state,dt){const armies=battleCombatants(state),previous=state.battlePairs||[],battles=[],used=new Set();for(const a of armies)a.unit.inBattle=false;
  function collect(battle){let A=[],B=[];for(const candidate of armies){if(used.has(candidate.unit)||distance(candidate.point,battle.point)>9)continue;if(candidate.unit.owner===battle.ownerA)A.push(candidate);else if(candidate.unit.owner===battle.ownerB)B.push(candidate)}if(!A.length||!B.length)return false;for(const a of [...A,...B])used.add(a.unit);battle.sideA=A;battle.sideB=B;battle.a=A[0].unit;battle.b=B[0].unit;return true}
  for(const old of previous)if(isAtWar(state,old.ownerA,old.ownerB)&&collect(old))battles.push(old);
- for(let i=0;i<armies.length;i++)for(let j=i+1;j<armies.length;j++){let a=armies[i],b=armies[j];if(used.has(a.unit)||used.has(b.unit)||!isAtWar(state,a.unit.owner,b.unit.owner)||distance(a.point,b.point)>9)continue;let battle={ownerA:a.unit.owner,ownerB:b.unit.owner,point:{x:(a.point.x+b.point.x)/2,z:(a.point.z+b.point.z)/2},lossA:0,lossB:0,carryA:0,carryB:0};if(collect(battle)){battles.push(battle);state.onBattleChanged?.({kind:'start',a:battle.a,b:battle.b,battle})}}
- const active=[],moving=new Set(state.armyMoves||[]);for(const battle of battles){const power=x=>{let level=1;if(x.garrison){const region=state.armyTerritoryAt?.(x.point);level=region?duchySeat(region)?.level||1:1}return x.unit.troops*(x.garrison?1.15+(level-1)*.12:1)};let A=battle.sideA,B=battle.sideB,totalA=A.reduce((n,x)=>n+x.unit.troops,0),totalB=B.reduce((n,x)=>n+x.unit.troops,0),attackA=A.reduce((n,x)=>n+power(x),0),attackB=B.reduce((n,x)=>n+power(x),0);for(const x of [...A,...B])x.unit.inBattle=true;const coverA=bridgeCover(state,A,totalA,moving),coverB=bridgeCover(state,B,totalB,moving);battle.bridgeA=coverA.bridge?.river||null;battle.bridgeB=coverB.bridge?.river||null;let ca=battle.carryA+attackB*.05*dt*coverA.factor,cb=battle.carryB+attackA*.05*dt*coverB.factor,la=Math.min(totalA,Math.floor(ca)),lb=Math.min(totalB,Math.floor(cb));battle.carryA=ca-la;battle.carryB=cb-lb;battle.lossA+=battleLosses(A,la);battle.lossB+=battleLosses(B,lb);
+ for(let i=0;i<armies.length;i++)for(let j=i+1;j<armies.length;j++){let a=armies[i],b=armies[j];if(used.has(a.unit)||used.has(b.unit)||!isAtWar(state,a.unit.owner,b.unit.owner)||distance(a.point,b.point)>9)continue;let battle={ownerA:a.unit.owner,ownerB:b.unit.owner,point:{x:(a.point.x+b.point.x)/2,z:(a.point.z+b.point.z)/2},lossA:0,lossB:0,carryA:0,carryB:0};if(collect(battle)){battle.startedInField=battle.sideA.some(x=>!x.garrison)&&battle.sideB.some(x=>!x.garrison);battle.initialA=battle.sideA.reduce((n,x)=>n+x.unit.troops,0);battle.initialB=battle.sideB.reduce((n,x)=>n+x.unit.troops,0);battles.push(battle);state.onBattleChanged?.({kind:'start',a:battle.a,b:battle.b,battle})}}
+ const active=[],moving=new Set(state.armyMoves||[]);for(const battle of battles){const power=x=>{let level=1;if(x.garrison){const region=state.armyTerritoryAt?.(x.point);level=region?duchySeat(region)?.level||1:1}return x.unit.troops*(x.garrison?1.15+(level-1)*.12:1)};let A=battle.sideA,B=battle.sideB,totalA=A.reduce((n,x)=>n+x.unit.troops,0),totalB=B.reduce((n,x)=>n+x.unit.troops,0),attackA=A.reduce((n,x)=>n+power(x),0),attackB=B.reduce((n,x)=>n+power(x),0);for(const x of [...A,...B])x.unit.inBattle=true;const coverA=bridgeCover(state,A,totalA,moving),coverB=bridgeCover(state,B,totalB,moving);battle.bridgeA=coverA.bridge?.river||null;battle.bridgeB=coverB.bridge?.river||null;if(dt>0){battle.usedBridgeA||=coverA.factor<1;battle.usedBridgeB||=coverB.factor<1}let ca=battle.carryA+attackB*.05*dt*coverA.factor,cb=battle.carryB+attackA*.05*dt*coverB.factor,la=Math.min(totalA,Math.floor(ca)),lb=Math.min(totalB,Math.floor(cb));battle.carryA=ca-la;battle.carryB=cb-lb;battle.lossA+=battleLosses(A,la);battle.lossB+=battleLosses(B,lb);
  recordWarLoss(state,battle.ownerA,battle.ownerB,'soldiersLost',la);
  recordWarLoss(state,battle.ownerB,battle.ownerA,'soldiersLost',lb);
- battle.totalA=totalA-la;battle.totalB=totalB-lb;if(battle.totalA>0&&battle.totalB>0)active.push(battle);else{for(const x of [...A,...B])x.unit.inBattle=false;state.onBattleChanged?.({kind:'end',a:battle.a,b:battle.b,battle,winner:battle.totalA>0?battle.ownerA:battle.totalB>0?battle.ownerB:null})}}
+ battle.totalA=totalA-la;battle.totalB=totalB-lb;if(battle.totalA>0&&battle.totalB>0)active.push(battle);else{for(const x of [...A,...B])x.unit.inBattle=false;const winner=battle.totalA>0?battle.ownerA:battle.totalB>0?battle.ownerB:null;state.achievementEvents?.battle(battle,winner);state.onBattleChanged?.({kind:'end',a:battle.a,b:battle.b,battle,winner})}}
  for(const old of previous)if(!battles.includes(old)){for(const x of [...(old.sideA||[]),...(old.sideB||[])])x.unit.inBattle=false;state.onBattleChanged?.({kind:'end',a:old.a,b:old.b,battle:old,winner:null})}
  for(const list of [state.fieldArmies||[],state.armyMoves||[]])for(let i=list.length-1;i>=0;i--)if(list[i].troops<=0){list[i].inBattle=false;list.splice(i,1)}state.battlePairs=active}
 // Siege progress requires a stationary, unengaged army beside an enemy town.
@@ -3375,6 +3389,7 @@ function captureDuchy(state,region,attacker,{rebellion=false,vassalId=null}={}){
  refreshFortifications(state);
  if(oldFaction?.isRebel&&defeated)resolveRebellions(state);
  if(rebellion)state.onRebellion?.({kind:'start',region,owner:defender,rebel:attacker});
+ if(house&&!rebellion)state.achievementEvents?.capture(house);
  state.onDuchyCaptured?.({region,attacker,defender,wasCapital,newCapital,defeated,rebellion,vassal:house});
  const previousResult=state.campaign?.result;
  if(wasCapital||militaryCampaignTarget(state,region))updateCampaign(state,0,region.id);
@@ -3462,7 +3477,7 @@ function petitionFor(region){return {good:GOODS[(region.id*7+3)%GOODS.length],am
 function realmCapitalId(state,owner='you'){
  return owner==='you'?state.capitalId:state.factions?.[owner]?.regionId;
 }
-const VASSAL_SHARE=.5,VASSAL_LAND_LIMIT=2,VASSAL_REVIEW_SECONDS=8;
+const VASSAL_SHARE=campaignRule('economy.vassalShare',.5),VASSAL_LAND_LIMIT=2,VASSAL_REVIEW_SECONDS=8;
 const VASSAL_SPECIALIZATIONS={
  military:{label:'Военный',recruitEvery:8,buildEvery:24,peaceArmy:200,warArmy:350,armyPerLand:80,
   peaceShare:.24,warShare:.36,peaceReserve:70,recruitQueue:2,buildQueue:1,armyInvestment:220},
@@ -3512,6 +3527,7 @@ function promoteVassal(state,vassal,owner='you'){
  vassal.tier=check.next.id;
  vassal.status='Получил титул «'+check.next.name+'»';
  if(owner==='you')pushNotification(state,{kind:'diplomacy',title:'Вассал повышен',body:vassalDisplayName(state,vassal)+' · титул «'+check.next.name+'» · владения до '+check.next.capacity+' земель.',regionId:vassal.seatId});
+ state.achievementEvents?.promote(vassal);
  return {ok:true,tier:check.next};
 }
 function vassalById(state,id,owner){
@@ -3600,6 +3616,7 @@ function vassalGrantCheck(state,region,vassalId=null,owner='you'){
 function grantVassalDuchy(state,region,vassalId=null,owner='you'){
  const check=vassalGrantCheck(state,region,vassalId,owner);
  if(!check.ok)return check;
+ const newHouse=!check.vassal&&region.awaitingAdministration;
  let vassal=check.vassal;
  if(!vassal){
   const id=state.nextVassalId=(state.nextVassalId||0)+1;
@@ -3620,6 +3637,7 @@ function grantVassalDuchy(state,region,vassalId=null,owner='you'){
   council.projects=council.projects.filter(p=>p.regionId!==region.id);
  }
  stepControl(state,0);
+ if(newHouse)state.achievementEvents?.newVassal(vassal);
  state.onVassalGranted?.(region);
  return {ok:true,vassal};
 }
@@ -3971,6 +3989,7 @@ function stepVassalFeuds(state,dt){
   beginOccupation(state,region);
   stepControl(state,0);
   state.onVassalGranted?.(region);
+  state.achievementEvents?.capture(house);
   state.onFeudCaptured?.(region);
   reportVassalFeud(state,feud,region,'won');
  }
@@ -4295,7 +4314,7 @@ function refundInterceptedTrade(state,ship){
 function redirectRaidedShipment(state,ship,raid){const e=state.economy;
  recordWarLoss(state,raid.victim,raid.attacker,'cargoLost',ship.amount||0);
  refundInterceptedTrade(state,ship);Object.assign(ship,{kind:'loot',domesticPurchase:false,mode:'land',seaSupply:null,seaStart:null,seaEnd:null,owner:raid.attacker,vassalId:raid.vassalId,stolenFrom:raid.victim,lootRegionId:raid.sourceRegionId,path:raid.path,elapsed:0,duration:journeyDuration(raid.path),raidImmuneUntil:e.seconds+2,originRegionId:null,targetId:null,value:0,supplyBlocked:false,routeRisk:false,warDetour:false});state.onShipmentRaided?.({ship,attacker:raid.attacker,victim:raid.victim,point:raid.point});return ship}
-const WARSHIP_COST={gold:90,wood:20,iron:8};
+const WARSHIP_COST={gold:campaignRule('military.shipGold',90),wood:campaignRule('military.shipWood',20),iron:campaignRule('military.shipIron',8)};
 const WARSHIP_SPEED=30;
 const PATROL_SPEED=12;
 const PATROL_RADIUS=42;
@@ -4501,6 +4520,15 @@ function resolveNavalCombat(state,dt){
    a.firing=b.firing=true;
    for(const [ship,position,target,opponent] of [[a,from,to,b],[b,to,from,a]]){
     opponents.set(ship,opponent.owner);
+    const merchant=ship.escort;
+    if(state.achievementEvents&&ship.owner==='you'&&merchant?.mode==='sea'&&merchant.amount&&
+       merchant.kind!=='tradeReturn'&&!opponent.prize&&!opponent.repair&&state.economy.shipments.includes(merchant)){
+     const fraction=(merchant.elapsed+(merchant.supplyBlocked?0:time))/merchant.duration;
+     const along=routeDistanceAt(merchant.path,fraction),cargo=pointOnRoute(merchant.path,fraction);
+     if(fraction<=1&&along>=merchant.seaStart&&along<=merchant.seaEnd&&
+        distance(cargo,target)<=7&&(!state.navalLine||state.navalLine(target,cargo))&&
+        (!state.navalLine||state.navalLine(position,cargo)))merchant.escortDefendedCargo=true;
+    }
     if(!ship.prize&&!ship.repair&&(ship.escort||ship.patrol&&distance(ship.patrol.center,target)<=PATROL_RADIUS)){
      const previous=pinned.get(ship);
      if(!previous||time<previous.time) pinned.set(ship,{position,time});
@@ -4710,6 +4738,7 @@ function stepEconomy(state,dt){if(!state.started||state.defeated||(state.campaig
   if(market){market.sales++;market.revenue+=ship.value;market.lastBuyer=ship.buyer}
   if(owner==='you'){
    e.tradeEarned+=ship.realmRevenue;recordRecapDelivery(state,ship);
+   state.achievementEvents?.delivered(ship);
    if(ship.mode==='sea')state.onSeaDelivery?.(ship);
    const stats=e.tradeStats;
    if(stats){
@@ -4759,6 +4788,7 @@ function stepEconomy(state,dt){if(!state.started||state.defeated||(state.campaig
   if(vassal)creditVassalGoods(state,councilRegion(state,merchantHomeId(state,ship),owner),vassal,ship.good,ship.amount);
   else if(buyer)creditRealmCargo(state,owner,{[ship.good]:ship.amount});
   if(seller){seller.gold+=ship.value;recordCampaignIncome(state,ship.seller,ship.value);}
+  if(buyer&&seller)state.achievementEvents?.delivered(ship);
  }
  }else if(e.granaries&&isGranaryShipment(ship)){
   if(!finishGranaryShipment(state,ship)){
@@ -4792,7 +4822,9 @@ function stepEconomy(state,dt){if(!state.started||state.defeated||(state.campaig
    for(const [good,amount] of Object.entries(cargo))creditVassalGoods(state,recipient,house,good,amount);
    ship.realmReceipts=cargo;
   }else ship.realmReceipts=creditRealmCargo(state,ship.owner,cargo,councilRegion(state,ship.lootRegionId,ship.owner));
- }else if(ship.kind==='botSupply'){let owner=state.factions?.[ship.owner];if(owner&&!owner.defeated)for(const [good,amount] of Object.entries(ship.cargo||{[ship.good]:ship.amount}))owner.stocks[good]=(owner.stocks[good]||0)+amount}else{for(const [good,amount] of Object.entries(ship.cargo||{[ship.good]:ship.amount}))e.stocks[good]=(e.stocks[good]||0)+amount;if(ship.kind==='supply'&&ship.owner==='you'&&ship.originRegion!=null){e.regionDeliveries??={};let totals=e.regionDeliveries[ship.originRegion]??={};for(const [good,amount] of Object.entries(ship.cargo||{[ship.good]:ship.amount}))totals[good]=(totals[good]||0)+amount;}if(ship.cargo?.grain)recordGrainFlow(state,ship.cargo.grain);else if(!ship.cargo&&ship.good==='grain')recordGrainFlow(state,ship.amount);if(ship.kind==='import'){let seller=state.factions?.[ship.seller];if(seller)seller.gold+=ship.value}}recordDeliveryFeedback(state,ship);if(ship.kind==='export'&&ship.fleetClass){returnMerchantHome(state,ship);continue}e.shipments.splice(i,1)}
+ }else if(ship.kind==='botSupply'){let owner=state.factions?.[ship.owner];if(owner&&!owner.defeated)for(const [good,amount] of Object.entries(ship.cargo||{[ship.good]:ship.amount}))owner.stocks[good]=(owner.stocks[good]||0)+amount}else{for(const [good,amount] of Object.entries(ship.cargo||{[ship.good]:ship.amount}))e.stocks[good]=(e.stocks[good]||0)+amount;if(ship.kind==='supply'&&ship.owner==='you'&&ship.originRegion!=null){e.regionDeliveries??={};let totals=e.regionDeliveries[ship.originRegion]??={};for(const [good,amount] of Object.entries(ship.cargo||{[ship.good]:ship.amount}))totals[good]=(totals[good]||0)+amount;}if(ship.cargo?.grain)recordGrainFlow(state,ship.cargo.grain);else if(!ship.cargo&&ship.good==='grain')recordGrainFlow(state,ship.amount);if(ship.kind==='import'){let seller=state.factions?.[ship.seller];if(seller)seller.gold+=ship.value}}
+ if(ship.mode==='sea'&&['supply','granary','industry'].includes(ship.kind)&&(ship.grainPurpose??ship.industryPurpose)!=='return')state.achievementEvents?.delivered(ship);
+ recordDeliveryFeedback(state,ship);if(ship.kind==='export'&&ship.fleetClass){returnMerchantHome(state,ship);continue}e.shipments.splice(i,1)}
  const t2=Date.now();mark('shipments',t1,t2);
  const seaInTransit = new Set(e.shipments.filter(ship=>ship.seaSupply && (ship.kind==='supply'||ship.kind==='botSupply'))
   .map(ship=>ship.owner+':'+ship.originRegion));
@@ -4957,6 +4989,7 @@ function stepEconomy(state,dt){if(!state.started||state.defeated||(state.campaig
  stepCouncil(state);
  stepVassals(state);
  flushCouncilReports(state);
+ state.achievementEvents?.tick(dt,owned,realmRank(state).capacity);
  updateCampaign(state,dt);
  const t8=Date.now();mark('tail',t7,t8);P.count++;
 }

@@ -11,7 +11,9 @@ const MAPS={
 };
 const mapId=process.argv[2]==='mediterranean'?'mediterranean':'baltic';
 const m=MAPS[mapId];
-let code=m.files.map(f=>fs.readFileSync(path.join(DIST,m.folder,f),'utf8')).join('\n');
+let code=fs.readFileSync(path.join(DIST,'maps.js'),'utf8')+'\n';
+code+='globalThis.CAMPAIGN_EPOCH=campaignEpoch(BALTIC_MAPS.find(map=>map.id==='+JSON.stringify(mapId)+').startDate);\n';
+code+=m.files.map(f=>fs.readFileSync(path.join(DIST,m.folder,f),'utf8')).join('\n');
 const load=(file,globalName)=>{
  const src=fs.readFileSync(path.join(DIST,file),'utf8');
  return src.replace(/if\(typeof module!=='undefined'\)module\.exports=/g,'globalThis.'+globalName+'=');

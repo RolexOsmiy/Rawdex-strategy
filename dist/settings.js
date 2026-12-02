@@ -1,18 +1,17 @@
 'use strict';
 
 (()=>{
- const KEY='baltic-settings';
  const bridge=globalThis.nativeSettings;
  const bindings={
-  cameraUp:['Камера вверх','KeyW','ArrowUp'],cameraLeft:['Камера влево','KeyA','ArrowLeft'],
+  cameraUp:['Камера вверх','ArrowUp',null],cameraLeft:['Камера влево','KeyA','ArrowLeft'],
   cameraDown:['Камера вниз','KeyS','ArrowDown'],cameraRight:['Камера вправо','KeyD','ArrowRight'],
-  turnLeft:['Повернуть влево','KeyQ'],turnRight:['Повернуть вправо','KeyE'],
-  tiltUp:['Увеличить наклон','KeyR'],tiltDown:['Уменьшить наклон','KeyF'],
   capital:['Вернуться к столице','Home'],muster:['Набор войска','KeyG'],
-  city:['Город','Digit1'],grain:['Ферма','Digit2'],wood:['Лесопилка','Digit3'],
-  iron:['Рудник','Digit4'],cloth:['Ткацкая','Digit5'],port:['Порт','Digit6']
+  city:['Город','KeyQ'],grain:['Ферма','KeyW'],wood:['Лесопилка','KeyE'],
+  iron:['Рудник','KeyR'],cloth:['Ткацкая','KeyT'],port:['Порт','KeyY']
  };
- const defaultKeys=Object.fromEntries(Object.entries(bindings).map(([action,[,primary,secondary]])=>[action,secondary?[primary,secondary]:[primary]]));
+ const oldKeys={cameraUp:['KeyW','ArrowUp'],
+  city:['Digit1'],grain:['Digit2'],wood:['Digit3'],iron:['Digit4'],cloth:['Digit5'],port:['Digit6']};
+ const defaultKeys=Object.fromEntries(Object.entries(bindings).map(([action,[,...keys]])=>[action,keys]));
  const groups={
   graphics:{renderScale:1,msaa:true,fpsCounter:false,fullscreen:bridge?.defaultFullscreen??false,fpsLimit:0,trees:true,actorShadows:true},
   audio:{muted:false,volume:100,selectionVolume:100,worldVolume:100,battleVolume:100},
@@ -22,18 +21,30 @@
  const settings={...defaults};
  const listeners=new Set(),pending=new Set();
  let loading=!!bridge;
- const validKey=code=>typeof code==='string'&&/^(Key[A-Z]|Digit\d|Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown|Insert|Delete|Space|Bracket(Left|Right)|Minus|Equal|Comma|Period|Slash|Backslash|Semicolon|Quote|Backquote)$/.test(code);
+ const validKey=code=>typeof code==='string'&&/^(Key[A-Z]|Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown|Insert|Delete|Space|Bracket(Left|Right)|Minus|Equal|Comma|Period|Slash|Backslash|Semicolon|Quote|Backquote)$/.test(code);
  const normalizeKey=code=>/^Numpad\d$/.test(code)?'Digit'+code.at(-1):code;
  const keyName=code=>({ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→',Space:'Space',PageUp:'PgUp',PageDown:'PgDn',Insert:'Ins',Delete:'Del',BracketLeft:'[',BracketRight:']',Minus:'−',Equal:'=',Comma:',',Period:'.',Slash:'/',Backslash:'\\',Semicolon:';',Quote:"'",Backquote:'`'}[code]??code?.replace(/^(Key|Digit)/,'')??'—');
  function sanitizeKeys(value){
-  const keys=Object.fromEntries(Object.entries(defaultKeys).map(([action,list])=>[
-   action,list.map((fallback,index)=>{
-    const code=value?.[action]?.[index];
-    return validKey(code)||code===null&&index===1?code:fallback;
-   })
-  ]));
-  const codes=Object.values(keys).flat().filter(Boolean);
-  return codes.length===new Set(codes).size?keys:defaultKeys;
+  const keys={},used=new Set();
+  for(const [action,list] of Object.entries(defaultKeys)){
+   const input=value?.[action],legacy=oldKeys[action];
+   if(!Array.isArray(input)||legacy&&JSON.stringify(input)===JSON.stringify(legacy))continue;
+   const custom=input.slice(0,list.length).map((key,index)=>key===null&&index===1?null:validKey(key)&&!used.has(key)?key:undefined);
+   for(const code of custom)if(code)used.add(code);
+   keys[action]=custom;
+  }
+  const fallback=['KeyU','KeyI','KeyO','KeyP','KeyH','KeyJ','KeyK','KeyL','KeyV','KeyB','KeyN','KeyM','PageUp','PageDown','End'];
+  for(const [action,list] of Object.entries(defaultKeys)){
+   const custom=keys[action];
+   keys[action]=list.map((preferred,index)=>{
+    if(custom?.[index]!==undefined)return custom[index];
+    if(preferred===null)return null;
+    const code=[preferred,...fallback].find(key=>!used.has(key));
+    if(code)used.add(code);
+    return code??null;
+   });
+  }
+  return keys;
  }
  function sanitize(key,value){
   if(key==='keys')return sanitizeKeys(value);
@@ -52,11 +63,11 @@
    if(send&&loading)pending.add(key);
   }
   if(!Object.keys(changed).length)return;
-  try{localStorage.setItem(KEY,JSON.stringify(settings));}catch{}
+  if(send)gamePersistence.savePreference('preferences',snapshot());
   if(send&&bridge)Promise.resolve(bridge.set(changed)).catch(console.warn);
   for(const listener of listeners)listener(snapshot());
  }
- try{apply(JSON.parse(localStorage.getItem(KEY)||'{}'));}catch{}
+ apply(gamePersistence.preference('preferences'));
  const ready=bridge?Promise.resolve().then(()=>bridge.get()).then(native=>{
   const initial={...native};
   for(const key of pending)delete initial[key];

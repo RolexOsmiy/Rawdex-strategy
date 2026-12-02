@@ -58,12 +58,15 @@ class PixiMapRenderer {
   this.constantEdge=this.device.createBuffer({size:4,usage:GPUBufferUsage.VERTEX});
   const visibility=GPUShaderStage.FRAGMENT;
   this.uniformLayout=this.device.createBindGroupLayout({entries:[{binding:0,visibility:visibility|GPUShaderStage.VERTEX,buffer:{type:'uniform',hasDynamicOffset:true,minBindingSize:this.uniformBytes}}]});
-  this.imageUnits=[0,1,2,3,4,5,6,7,11,12,13,14,15,16,17]; // 8–10 are the shared samplers.
+  this.imageUnits=[0,1,2,3,4,5,6,7,11,12,13,14,15,16,17,18]; // 8–10 are the shared samplers.
   this.imageLayout=this.device.createBindGroupLayout({entries:[
    ...this.imageUnits.map(binding=>({binding,visibility,texture:{sampleType:'float'}})),
    ...[8,9,10].map(binding=>({binding,visibility,sampler:{type:'filtering'}}))
   ]});
   this.layout=this.device.createPipelineLayout({bindGroupLayouts:[this.uniformLayout,this.imageLayout]});
+  this.paperLayout=this.device.createPipelineLayout({bindGroupLayouts:[this.uniformLayout]});
+  this.paperShader=this.device.createShaderModule({label:'Campaign paper edge',code:PAPER_SHADER});
+  this.paperPipelines=new Map();
   this.samplers=[
    this.device.createSampler({addressModeU:'repeat',addressModeV:'repeat',minFilter:'linear',magFilter:'linear',mipmapFilter:'linear',maxAnisotropy:4}),
    this.device.createSampler({minFilter:'linear',magFilter:'linear',mipmapFilter:'linear',maxAnisotropy:4}),
@@ -99,6 +102,9 @@ class PixiMapRenderer {
    const program=this.createMapProgram(name);
    const pipeline=await this.device.createRenderPipelineAsync(this.descriptor(program,...state));
    this.pipelines.set([name,...state].join('|'),pipeline);
+  }));
+  await Promise.all(['mark','fullscreen','outline'].map(async name=>{
+   this.paperPipelines.set(this.sampleCount+name,await this.device.createRenderPipelineAsync(this.paperDescriptor(name)));
   }));
  }
  useProgram(program){this.program=program}
@@ -269,6 +275,34 @@ class PixiMapRenderer {
    this.pages[index]={data,buffer,group};
   }
   return this.pages[index];
+ }
+ paperDescriptor(name){
+  const mark=name==='mark',edge=name==='outline';
+  const face=mark?{passOp:'replace'}:edge?{}:{compare:'not-equal'};
+  const target={format:'rgba8unorm'};
+  if(mark)target.writeMask=0;
+  if(edge)target.blend={color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha'}};
+  const position={shaderLocation:0,offset:0,format:'float32x3'};
+  const buffers=mark?[{arrayStride:12,attributes:[position]}]:edge?[{arrayStride:28,attributes:[position,
+   {shaderLocation:1,offset:12,format:'float32x3'},{shaderLocation:2,offset:24,format:'float32'}]}]:[];
+  return {label:'Paper '+name,layout:this.paperLayout,vertex:{module:this.paperShader,entryPoint:name,buffers},
+   fragment:{module:this.paperShader,entryPoint:edge?'ink':'transparent',targets:[target]},primitive:{topology:'triangle-list'},
+   depthStencil:{format:'depth24plus-stencil8',depthWriteEnabled:false,depthCompare:'always',
+    stencilFront:face,stencilBack:face,stencilWriteMask:mark?255:0},multisample:{count:this.sampleCount}};
+ }
+ drawPaperEdge(meshes,view){
+  const canvas=this.renderer.canvas,width=canvas.width,height=canvas.height;
+  const page=this.uniformPage(Math.floor(this.cursor/256)),slot=this.cursor++%256;
+  page.data.set([view.x,view.z,width,height,view.c,view.s,view.scale,view.tilt,view.opacity,width/view.width],slot*64);
+  for(const [name,mesh] of [['mark',meshes.fill],['fullscreen',null],['outline',meshes.edge]]){
+   const key=this.sampleCount+name;
+   if(!this.paperPipelines.has(key))this.paperPipelines.set(key,this.device.createRenderPipeline(this.paperDescriptor(name)));
+   this.pass.setPipeline(this.paperPipelines.get(key));
+   this.pass.setStencilReference(255);
+   this.pass.setBindGroup(0,page.group,[slot*256]);
+   if(mesh)this.pass.setVertexBuffer(0,mesh.buffer.gpu);
+   this.pass.draw(mesh?.count??3);
+  }
  }
  drawArrays(kind,first,count,instances=null){
   const program=this.program,world=program.name==='world',weighted=world&&this.enabledAttributes.has(2);

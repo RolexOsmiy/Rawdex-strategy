@@ -1,0 +1,43 @@
+api_name,field,english,russian
+ACH_CITY_FIRST_STONE,name,First Stone,Первый камень
+ACH_CITY_FIRST_STONE,description,Complete construction of a city.,Завершите строительство города.
+ACH_CITY_WELL_FED,name,Well-Fed Cities,Сытые города
+ACH_CITY_WELL_FED,description,Keep three cities supplied with grain for one in-game month.,Обеспечьте зерном три города в течение одного игрового месяца.
+ACH_CITY_ORDERLY_DOMAIN,name,An Orderly Domain,Порядок в домене
+ACH_CITY_ORDERLY_DOMAIN,description,Hold at least five duchies directly for three consecutive in-game months without famine or exceeding your domain limit.,Удерживайте не менее пяти герцогств в прямом управлении три игровых месяца подряд без голода и превышения лимита домена.
+ACH_TRADE_FIRST_DEAL,name,First Deal,Первая сделка
+ACH_TRADE_FIRST_DEAL,description,Earn gold from your first completed export delivery.,Получите золото за первую доставленную экспортную поставку.
+ACH_TRADE_THREE_MARKETS,name,Three Markets,Три рынка
+ACH_TRADE_THREE_MARKETS,description,Complete export deliveries to three different realms in a single campaign.,Доставьте экспортные грузы трём разным державам за одну партию.
+ACH_TRADE_MERCHANT_LEAGUE,name,Merchant League,Купеческая лига
+ACH_TRADE_MERCHANT_LEAGUE,description,Trade by land and sea in the same campaign and finish three consecutive in-game months with a positive trade balance.,Торгуйте по суше и морю в одной партии и завершите три игровых месяца подряд с положительным торговым балансом.
+ACH_DIPLO_NEIGHBORS_PACT,name,A Neighborly Pact,Соседский договор
+ACH_DIPLO_NEIGHBORS_PACT,description,Form an alliance with a neighboring realm.,Заключите союз с соседней державой.
+ACH_DIPLO_FOES_TO_ALLIES,name,From Foes to Allies,Из врагов в союзники
+ACH_DIPLO_FOES_TO_ALLIES,description,"Make peace with a realm, then form an alliance with it in the same campaign.",Заключите мир с державой и позже вступите с ней в союз в той же партии.
+ACH_DIPLO_PEACEFUL_CROWN,name,The Peaceful Crown,Мирная корона
+ACH_DIPLO_PEACEFUL_CROWN,description,Win a diplomatic victory without starting an offensive war.,"Одержите дипломатическую победу, ни разу не начав наступательную войну."
+ACH_WAR_FIRST_BATTLE,name,Baptism by Battle,Крещение боем
+ACH_WAR_FIRST_BATTLE,description,Win your first field battle.,Выиграйте первое полевое сражение.
+ACH_WAR_HOLD_THE_BRIDGE,name,Hold the Bridge,Держать мост
+ACH_WAR_HOLD_THE_BRIDGE,description,Win a battle while benefiting from the bridge defense bonus.,"Выиграйте сражение в обороне, получая бонус за удержание моста."
+ACH_WAR_AGAINST_THE_ODDS,name,Against the Odds,Против перевеса
+ACH_WAR_AGAINST_THE_ODDS,description,Win a field battle that began with the enemy outnumbering you by at least 3 to 2.,"Выиграйте полевое сражение, которое противник начал с численным преимуществом как минимум в полтора раза."
+ACH_SEA_FIRST_VOYAGE,name,Maiden Voyage,Первый рейс
+ACH_SEA_FIRST_VOYAGE,description,Complete a maritime trade delivery.,Завершите морскую торговую поставку.
+ACH_SEA_RIVER_TO_SEA,name,From River to Sea,Из реки в море
+ACH_SEA_RIVER_TO_SEA,description,Deliver cargo from a river port along a route that reaches the open sea.,Доставьте груз из речного порта по маршруту с выходом в море.
+ACH_SEA_UNDER_ESCORT,name,Under Escort,Под охраной
+ACH_SEA_UNDER_ESCORT,description,Deliver a merchant ship's cargo after its escort fights an enemy ship attempting to intercept it.,"Доставьте груз торгового судна после того, как его эскорт вступит в бой с перехватчиком."
+ACH_VASSAL_NEW_BANNER,name,Under a New Banner,Под новым знаменем
+ACH_VASSAL_NEW_BANNER,description,Establish a new local vassal after capturing a duchy.,Создайте нового местного вассала после захвата герцогства.
+ACH_VASSAL_SWORD_AND_PURSE,name,Sword and Purse,Меч и кошель
+ACH_VASSAL_SWORD_AND_PURSE,description,"In one campaign, have a military vassal finish recruiting troops and a trade vassal build or upgrade a production building.","В одной партии добейтесь, чтобы военный вассал завершил набор войск, а торговый построил или улучшил производство."
+ACH_VASSAL_PRINCE_IN_OWN_RIGHT,name,A Prince in His Own Right,Сам себе князь
+ACH_VASSAL_PRINCE_IN_OWN_RIGHT,description,Have a vassal capture a duchy independently and rise in rank during the same campaign.,"Добейтесь, чтобы один вассал самостоятельно захватил герцогство и повысил собственный ранг в той же партии."
+ACH_CROWN_FIRST_VICTORY,name,First Crown,Первая корона
+ACH_CROWN_FIRST_VICTORY,description,Win a campaign by any victory path.,Одержите победу любым способом.
+ACH_CROWN_TWO_MAPS,name,"Two Maps, Two Crowns","Две карты, две короны"
+ACH_CROWN_TWO_MAPS,description,Win a campaign on both the Baltic and Mediterranean official maps.,Выиграйте по одной партии на официальных картах Балтики и Средиземноморья.
+ACH_CROWN_THREE_PATHS,name,Three Roads to the Crown,Три пути к короне
+ACH_CROWN_THREE_PATHS,description,"Win separate military, economic, and diplomatic victories with at least three starting rivals in each campaign.","Одержите военную, экономическую и дипломатическую победы в отдельных партиях, начиная каждую с тремя или более соперниками."

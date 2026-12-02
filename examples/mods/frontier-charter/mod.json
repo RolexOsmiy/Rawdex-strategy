@@ -1,0 +1,33 @@
+{
+  "id": "frontier-charter",
+  "name": "Frontier Charter",
+  "formatVersion": 2,
+  "rules": {
+    "start.gold": 620,
+    "start.rivalGold": 350,
+    "cost.grain": 45,
+    "production.grain.field": 14,
+    "military.recruitGold": 65,
+    "victory.economicShare": 0.6
+  },
+  "scenarios": [
+    {
+      "id": "new-frontier",
+      "base": "baltic",
+      "title": "Frontier Charter",
+      "subtitle": "A charter for a new agricultural frontier",
+      "startDate": { "year": 1625, "month": 3, "day": 20 },
+      "regions": {
+        "mazowieckie": { "name": "Crown March", "city": "Wheatgate" }
+      },
+      "starts": [
+        {
+          "region": "mazowieckie",
+          "title": "The charter seat",
+          "brief": "Found your capital at Wheatgate and develop its grain trade.",
+          "rivals": ["wileńskie", "pomorskie"]
+        }
+      ]
+    }
+  ]
+}

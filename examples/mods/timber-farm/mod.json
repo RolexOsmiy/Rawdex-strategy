@@ -1,0 +1,11 @@
+{
+  "id": "timber-farm",
+  "name": "Timber Farm",
+  "formatVersion": 1,
+  "models": {
+    "building.farm": {
+      "model": "models/farm.glb",
+      "scale": 1
+    }
+  }
+}

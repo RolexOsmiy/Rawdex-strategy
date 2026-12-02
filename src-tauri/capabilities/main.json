@@ -3,10 +3,24 @@
   "windows": ["main"],
   "permissions": [
     "allow-get-settings",
+    "allow-sync-achievements",
+    "allow-load-player-data",
+    "allow-save-player-data",
     "allow-set-graphics",
     "allow-set-fullscreen",
     "allow-close-game",
     "allow-steam-status",
-    "allow-open-steam-overlay"
+    "allow-open-steam-overlay",
+    "allow-list-mods",
+    "allow-restore-workshop-mods",
+    "allow-read-mod-model",
+    "allow-read-mod-asset",
+    "allow-open-mods-folder",
+    "allow-open-workshop",
+    "allow-workshop-project",
+    "allow-workshop-projects",
+    "allow-publish-workshop-mod",
+    "allow-open-workshop-item",
+    "allow-open-workshop-agreement"
   ]
 }

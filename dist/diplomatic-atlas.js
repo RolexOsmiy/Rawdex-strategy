@@ -28,7 +28,7 @@ class DiplomaticAtlas{
    const image=new Image();
    image.onload=()=>resolve(image);
    image.onerror=reject;
-   image.src='maps/atlas/diplomatic-'+name+'.webp?v='+globalThis.__gameScriptStamp;
+   image.src=globalThis.gameMods?.texture('atlas.surface')??('maps/atlas/diplomatic-'+name+'.webp?v='+globalThis.__gameScriptStamp);
   });
   this.loaded=load(map).then(base=>{
    this.base=base;this.ready=!!this.context;
@@ -70,18 +70,23 @@ class DiplomaticAtlas{
    return Math.min(ax,bx)<=width+margin&&Math.max(ax,bx)>=-margin&&
     Math.min(ay,by)<=height+margin&&Math.max(ay,by)>=-margin;
   });
-  if(!edgeCanBeSeen&&this.contains(width*.5,height*.5)){
-   if(this.sheet!==null){
-    this.sheet=null;
-    this.edge.removeAttribute('d');
-    this.canvas.parentElement.style.removeProperty('--map-sheet');
-   }
-   return;
+  this.needsClip=edgeCanBeSeen||!this.contains(width*.5,height*.5);
+  this.sheet=null;
+  if(this.needsClip&&opacity>0){
+   this.sheet=new Path2D();
+   this.sheet.moveTo(...this.sheetPoints[0]);
+   for(let i=1;i<this.sheetPoints.length;i++)this.sheet.lineTo(...this.sheetPoints[i]);
+   this.sheet.closePath();
   }
-  const path='M'+this.sheetPoints.map(([x,y])=>x.toFixed(1)+' '+y.toFixed(1)).join(' L')+' Z';
-  this.sheet=new Path2D(path);
-  this.edge.setAttribute('d',path);
-  this.canvas.parentElement.style.setProperty('--map-sheet',`path("${path}")`);
+  if(this.needsClip&&opacity===1){
+   const path='M'+this.sheetPoints.map(([x,y])=>x.toFixed(1)+' '+y.toFixed(1)).join(' L')+' Z';
+   this.edge.setAttribute('d',path);
+   if(view.paper===1)this.canvas.parentElement.style.setProperty('--map-sheet',`path("${path}")`);
+   else this.canvas.parentElement.style.removeProperty('--map-sheet');
+  }else if(this.edge.hasAttribute('d')){
+   this.edge.removeAttribute('d');
+   this.canvas.parentElement.style.removeProperty('--map-sheet');
+  }
  }
  prepareWoods(layers){
   const canopy=document.createElement('canvas');
@@ -108,20 +113,20 @@ class DiplomaticAtlas{
   };
   requestIdleCallback(paintBatch,{timeout:160});
  }
- politics(regions,neighbors,colors){
-  const signature=regions.map(r=>r.owner).join(',');
+ politics(regions,neighbors,colors,fog){
+  const signature=regions.map(r=>fog.seesRegion(r.id)?r.owner:'').join(',');
   if(this.paint?.signature===signature)return this.paint;
   const fills=new Map(),territory=new Path2D(),inside=new Path2D(),frontiers=new Path2D();
   const byId=new Map(regions.map(region=>[region.id,region]));
   for(const region of regions){
-   if(region.owner==='neutral')continue;
+   if(region.owner==='neutral'||!fog.seesRegion(region.id))continue;
    if(!fills.has(region.owner))fills.set(region.owner,new Path2D());
    const path=this.shapes.get(region.id);
    fills.get(region.owner).addPath(path);
    territory.addPath(path);
    for(const [a,b,id] of neighbors(region)){
-    const adjacent=byId.get(id);
-    if(adjacent?.owner!=='neutral'&&adjacent?.id<region.id)continue;
+    const adjacent=fog.seesRegion(id)?byId.get(id):null;
+    if(adjacent&&adjacent.owner!=='neutral'&&adjacent.id<region.id)continue;
     const outline=adjacent?.owner===region.owner?inside:frontiers;
     outline.moveTo(a[0],a[2]);outline.lineTo(b[0],b[2]);
    }
@@ -152,16 +157,16 @@ class DiplomaticAtlas{
   this.surface={paint,woods,canvas};
   return canvas;
  }
- prepareSurface(regions,neighbors,colors,showTrees){
+ prepareSurface(regions,neighbors,colors,showTrees,fog){
   if(this.surfaceJob)return;
-  const paint=this.politics(regions,neighbors,colors);
+  const paint=this.politics(regions,neighbors,colors,fog);
   if(this.surface?.paint===paint&&this.surface.woods===(showTrees?this.woods:null))return;
   this.surfaceJob=requestIdleCallback(()=>{
    this.surfaceJob=0;
-   this.surfaceFor(this.politics(regions,neighbors,colors),showTrees);
+   this.surfaceFor(this.politics(regions,neighbors,colors,fog),showTrees);
   },{timeout:160});
  }
- render(view,regions,neighbors,colors,selected,routes,showTrees,shipmentPath){
+ render(view,regions,neighbors,colors,selected,routes,showTrees,shipmentPath,fog){
   const {width,height,scale,tilt,norm,yaw,x,z,paper,opacity}=view;
   const ratio=Math.min(1.65,devicePixelRatio||1);
   const w=Math.round(width*ratio),h=Math.round(height*ratio);
@@ -170,8 +175,8 @@ class DiplomaticAtlas{
    this.canvas.width=w;this.canvas.height=h;
    this.lastPaint=null;
   }
-  const paint=this.politics(regions,neighbors,colors);
-  const key=[paint.signature,selected?.id,scale,tilt,yaw,x,z,paper,opacity,routes.length,showTrees].join('|');
+  const paint=this.politics(regions,neighbors,colors,fog);
+  const key=[paint.signature,selected?.id,scale,tilt,yaw,x,z,paper,opacity,routes.length,showTrees,fog.revision].join('|');
   if(key===this.lastPaint&&shipmentPath===this.lastShipmentPath&&routes.every((route,i)=>route===this.lastRoutes[i]))return;
   this.lastPaint=key;this.lastRoutes=routes;this.lastShipmentPath=shipmentPath;
   const ctx=this.context;
@@ -195,6 +200,15 @@ class DiplomaticAtlas{
   stroke(paint.inside,'rgba(110,92,72,.38)',.8);
   stroke(paint.frontiers,'rgba(100,84,58,.62)',2.4);
   stroke(paint.frontiers,'rgba(237,214,156,.90)',1.35);
+  if(fog.visible){
+   // The atlas backdrop extends beyond the world mask, up to the paper edge.
+   ctx.fillStyle=CAMPAIGN_FOG_INK;
+   ctx.beginPath();
+   ctx.rect(x0,z0,dw,dh);
+   ctx.rect(0,0,fog.width,fog.height);
+   ctx.fill('evenodd');
+   ctx.drawImage(fog.canvas,0,0,fog.width,fog.height);
+  }
   const outline=selected&&this.shapes.get(selected.id);
   if(outline){
    stroke(outline,'rgba(62,43,23,.83)',3.6);

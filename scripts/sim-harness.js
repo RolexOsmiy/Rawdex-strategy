@@ -267,7 +267,10 @@ function run(){
  let prevLands=1,prevWars=0,prevRebels=0,prevRealm='duchy';
  const prevBotRealm=new Map();
  const ownedCount=o=>state.regions.filter(r=>r.owner===o).length;
- const dateStr=now=>{const d=L.gameDate(now);return d.day+'.'+(d.month+1)+'.'+d.year};
+ const dateStr=now=>{
+  const d=L.gameDate(now);
+  return d.day+'.'+(d.month+1)+'.'+(d.year<=0?(1-d.year)+' до н. э.':d.year);
+ };
  const snapshot=now=>{
   const p=state.campaign?.progress?.get('you')||{};
   metrics.push({

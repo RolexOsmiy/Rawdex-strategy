@@ -1,0 +1,21 @@
+Taking a duchy leaves you with a choice. Govern it yourself or entrust it to a vassal? In Duchies & Crowns, you start with one duchy and a capital to feed. As your realm grows, AI rulers compete for allies, markets, and capitals in a single-player real-time campaign.
+
+[h2]From the town roads to the paper atlas[/h2]
+Follow a caravan past farms and across a river crossing, then zoom out until the 3D landscape gives way to a paper atlas. Play the Polish–Lithuanian Commonwealth scenario around the Baltic and Eastern Europe, or take to the Mediterranean, where sea routes stretch from Iberia to the Levant.
+
+[h2]Feed your towns and build trade routes[/h2]
+Give growing towns housing, jobs, and enough grain to feed their people. Farms, sawmills, mines, and weaving workshops keep your realm supplied. Caravans carry goods along roads, while ports on coasts and navigable rivers connect inland producers to maritime markets. Find repeat buyers abroad and protect the shipments your economy depends on.
+
+[h2]Decide who governs each conquest[/h2]
+Bring a captured duchy into your own domain, entrust it to an existing vassal, or establish a new house. Exceeding your domain limit weakens income and control, and unrest can turn into revolt. Military vassals raise their own armies. Merchant vassals put more of their wealth into production. Fund their growth and watch their rivalries as your duchy rises to a kingdom or empire.
+
+[h2]Command generals and hold the crossings[/h2]
+Send recruits from your towns to named generals. Hold a bridge for a defensive advantage, raid enemy caravans, or lay siege to a fortified city. Send warships to patrol waters used by your merchants while your land armies fight for roads and crossings.
+
+[h2]Choose how to win[/h2]
+[list]
+[*][b]Military[/b] — Seize and hold every starting capital at the same time.
+[*][b]Economic[/b] — Keep buyers coming back. Amass at least 51% of your rivals’ combined treasury and earn at least 51% of their combined positive income over 30 in-game days. Embargoes can interrupt trade.
+[*][b]Diplomatic[/b] — Build lasting alliances with neighboring realms and keep your own capital developed, stable, and free of siege.
+[/list]
+Track the race for each victory so you can react when a rival gets close. Put your council to work on diplomacy, military affairs, development, and intelligence while you decide where to commit your own resources.

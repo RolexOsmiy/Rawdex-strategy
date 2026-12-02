@@ -11,10 +11,8 @@
   return languages.find(([code])=>code.toLowerCase()===tag)?.[0]||
    languages.find(([code])=>tag.split('-')[0]===code.toLowerCase().split('-')[0])?.[0];
  };
- const preferenceKey='baltic-ways.language';
  const query=new URLSearchParams(location.search), preference=query.get('lang');
- let saved;
- try{saved=localStorage.getItem(preferenceKey)}catch{}
+ const saved=gamePersistence.preference('language');
  const locale=codeFor(preference)||codeFor(saved)||codeFor(navigator.language)||'ru';
  const column=languages.findIndex(([code])=>code===locale);
  const normalize=value=>value.trim().replace(/\s+/g,' ');
@@ -32,10 +30,16 @@
   index.get(key).push(item);
  };
 
+ const translations=new Map();
  for(const line of globalThis.balticLocaleCatalog.split('\n')){
   const entries=line.split('|');
   if(entries.length!==languages.length)continue;
-  const source=normalize(entries[0]), target=entries[column];
+  translations.set(normalize(entries[0]),entries[column]);
+ }
+ if(locale==='en'){
+  for(const [source,target] of Object.entries(globalThis.balticEnglishOverrides??{}))translations.set(source,target);
+ }
+ for(const [source,target] of translations){
   lookup.set(source,target);
   if(!folded.has(fold(source)))folded.set(fold(source),target);
   if(locale==='ru')continue;
@@ -55,18 +59,21 @@
  for(const list of fragments.values())list.sort((a,b)=>b.source.length-a.source.length);
 
  const fullDate=new Intl.DateTimeFormat(locale,{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+ const ancientDate=new Intl.DateTimeFormat(locale,{day:'numeric',month:'long',year:'numeric',era:'short',timeZone:'UTC'});
  const shortDate=new Intl.DateTimeFormat(locale,{day:'numeric',month:'long',timeZone:'UTC'});
  const monthDate=new Intl.DateTimeFormat(locale,{month:'long',year:'numeric',timeZone:'UTC'});
+ const ancientMonth=new Intl.DateTimeFormat(locale,{month:'long',year:'numeric',era:'short',timeZone:'UTC'});
  const longMonths=new Intl.DateTimeFormat('ru',{day:'numeric',month:'long',timeZone:'UTC'});
  const russianMonths=Array.from({length:12},(_,month)=>
-  longMonths.formatToParts(new Date(Date.UTC(1619,month,1))).find(part=>part.type==='month').value);
+  longMonths.formatToParts(utcCampaignDate(2000,month,1)).find(part=>part.type==='month').value);
  const numbers=new Intl.NumberFormat(locale,{maximumFractionDigits:10});
  const numberParts=numbers.formatToParts(1000.1);
  const separator=numberParts.find(part=>part.type==='decimal').value;
  const group=numberParts.find(part=>part.type==='group')?.value;
  const grouped=group&&new RegExp('^[+−-]?\\d{1,3}(?:'+escape(group)+'\\d{3})+(?:'+escape(separator)+'\\d+)?$','u');
- const calendar=(date,year=true)=>(year?fullDate:shortDate).format(new Date(Date.UTC(date.year,date.month,date.day)));
- const month=(year,index)=>monthDate.format(new Date(Date.UTC(year,index,1)));
+ const calendar=(date,withYear=true)=>(withYear?(date.year<=0?ancientDate:fullDate):shortDate)
+  .format(utcCampaignDate(date.year,date.month,date.day));
+ const month=(year,index)=>(year<=0?ancientMonth:monthDate).format(utcCampaignDate(year,index,1));
  const decimal=value=>{
   if(grouped?.test(value))return value;
   const raw=value.replace(/[\u00a0\u202f ]/g,'').replace('−','-').replace(',','.');
@@ -96,10 +103,10 @@
   return template.target.replace(parameter,(_,index)=>translateArgument(parameters.get(index),depth));
  }
  function localDate(text){
-  const match=/^(\d{1,2}) (\p{L}+) (\d{4})(?: г\.)?$/u.exec(text);
+  const match=/^(\d{1,2}) (\p{L}+) (\d+)(?: г\.)?( до н\. э\.)?$/u.exec(text);
   if(!match)return null;
   const month=russianMonths.indexOf(fold(match[2]));
-  return month<0?null:calendar({day:+match[1],month,year:+match[3]});
+  return month<0?null:calendar({day:+match[1],month,year:match[4]?1-match[3]:+match[3]});
  }
  function embedded(text){
   const lower=fold(text);
@@ -169,20 +176,17 @@
    localeLabel.append(option);
   }
   localeLabel.value=locale;
-  localeLabel.addEventListener('change',()=>{
+  localeLabel.addEventListener('change',async()=>{
    const next=codeFor(localeLabel.value);
    if(!next||next===locale)return;
-   try{localStorage.setItem(preferenceKey,next)}catch{}
+   await gamePersistence.savePreference('language',next);
    const url=new URL(location.href);
    url.searchParams.set('lang',next);
    location.replace(url);
   });
  }
- if(codeFor(preference)){
-  try{localStorage.setItem(preferenceKey,locale)}catch{}
- }
+ if(codeFor(preference)&&locale!==saved)gamePersistence.savePreference('language',locale);
  document.documentElement.lang=locale;
- document.title=format(document.title||'Балтийские пути');
  globalThis.gameI18n={locale,text:format,display,rendered,date:calendar,month};
  if(missed)globalThis.gameI18n.missing=()=>[...missed];
 
@@ -201,7 +205,7 @@
  // Rendering strings are localized at the DOM boundary, leaving game data and event
  // identifiers in the simulation untouched. Frame-driven layers use the same dictionary.
  const attributes=['aria-label','aria-description','aria-valuetext','title','alt','placeholder'];
- const ignored='script,style,noscript,option[lang],svg :not(title):not(desc):not(text)';
+ const ignored='script,style,noscript,[translate="no"],option[lang],svg :not(title):not(desc):not(text)';
  const localized=new WeakMap();
  function localizeAttribute(node,attribute){
   const value=node.getAttribute(attribute);

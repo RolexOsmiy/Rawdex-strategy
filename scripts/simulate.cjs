@@ -48,7 +48,9 @@ function seededMath(seed){
 
 function buildBundle(mapId){
  const m=MAPS[mapId];
- let code=m.files.map(f=>fs.readFileSync(path.join(DIST,m.folder,f),'utf8')).join('\n');
+ let code=fs.readFileSync(path.join(DIST,'maps.js'),'utf8')+'\n';
+ code+='globalThis.CAMPAIGN_EPOCH=campaignEpoch(BALTIC_MAPS.find(map=>map.id===__SIM_MAP).startDate);\n';
+ code+=m.files.map(f=>fs.readFileSync(path.join(DIST,m.folder,f),'utf8')).join('\n');
  const load=(file,globalName)=>{
   const src=fs.readFileSync(path.join(DIST,file),'utf8');
   return src.replace(/if\(typeof module!=='undefined'\)module\.exports=/g,'globalThis.'+globalName+'=');
@@ -79,7 +81,7 @@ function printReport(report,json){
   for(const e of report.events)console.log(JSON.stringify({event:e}));
   return;
  }
- console.log('=== Балтийские пути · симуляция карты «'+report.map+'» ===');
+ console.log('=== Duchies & Crowns · симуляция карты «'+report.map+'» ===');
  console.log('настройки:',JSON.stringify(report.opts),'· сборка '+report.bundleMs+' мс · симулировано '+report.lastSec+' игровых секунд');
  console.log('--- События ---');
  for(const e of report.events)console.log(e);

@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Балтийские пути",
-  "version": "1.2.45",
+  "productName": "Duchies & Crowns",
+  "version": "1.2.61",
   "identifier": "com.rawdex.balticroads",
   "build": {
     "frontendDist": "../dist"
@@ -12,7 +12,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "Балтийские пути",
+        "title": "Duchies & Crowns",
         "width": 1440,
         "height": 900,
         "minWidth": 960,
@@ -31,10 +31,13 @@
     "category": "StrategyGame",
     "icon": ["icons/icon.ico"],
     "resources": {
-      "steam/steam_api64.dll": "steam_api64.dll"
+      "steam/steam_api64.dll": "steam_api64.dll",
+      "../examples/mods/timber-farm/mod.json": "mods/timber-farm/mod.json",
+      "../examples/mods/timber-farm/models/farm.glb": "mods/timber-farm/models/farm.glb"
     },
     "windows": {
       "nsis": {
+        "installMode": "currentUser",
         "languages": ["Russian", "English"]
       }
     }
